@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <!-- A small MQTT broker so the stack runs without Docker. In production any MQTT 3.1.1/5 broker works. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="MQTTnet.Server" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MillPulse.ServiceDefaults\MillPulse.ServiceDefaults.csproj" />
+  </ItemGroup>
+</Project>

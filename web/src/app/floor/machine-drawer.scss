@@ -1,0 +1,179 @@
+:host {
+  display: block;
+}
+
+.drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+h2 {
+  margin: 0;
+  font: 600 22px/1.1 var(--mono);
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+
+  svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  &:hover {
+    color: var(--text);
+    border-color: var(--muted);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+}
+
+.status {
+  --state-color: var(--running);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--state-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-color) 35%, transparent);
+
+  &[data-state='idle'] {
+    --state-color: var(--idle);
+  }
+
+  &[data-state='stopped'] {
+    --state-color: var(--stopped);
+  }
+
+  &[data-state='offline'] {
+    --state-color: var(--offline);
+  }
+
+  p {
+    margin: 0;
+  }
+}
+
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--state-color);
+}
+
+.state {
+  font-weight: 600;
+}
+
+.reason {
+  font-weight: 400;
+}
+
+.since {
+  margin-top: 2px !important;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 0;
+}
+
+.metric {
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: 8px;
+
+  &.wide {
+    grid-column: 1 / -1;
+  }
+
+  dt {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  dd {
+    margin: 4px 0 0;
+  }
+}
+
+.value {
+  font: 600 18px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.unit,
+.aside {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+// Angular drops whitespace between elements, so space the unit from its value here.
+.unit {
+  margin-left: 4px;
+}
+
+.aside {
+  margin-left: 8px;
+}
+
+.chart h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.rated {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}

@@ -1,0 +1,62 @@
+<div class="page">
+  <header class="page-head">
+    <div class="identity">
+      <h1>{{ store.layout()?.plantName ?? 'Live floor' }}</h1>
+      <p class="sub">Live floor · ring-spun cotton yarn</p>
+    </div>
+    <div class="meta">
+      @if (shift(); as s) {
+        <p class="chip" title="Shift {{ s.name }} runs {{ s.range }}">
+          <strong>Shift {{ s.name }}</strong> {{ s.range }} · {{ s.left }} left
+        </p>
+      }
+      <p class="chip status" [attr.data-status]="store.connection()" role="status">
+        <span class="dot" aria-hidden="true"></span>{{ statusLabel() }}
+      </p>
+      <p class="clock" aria-label="Plant time">{{ clock() }}</p>
+    </div>
+  </header>
+
+  @if (store.loadError(); as error) {
+    <div class="error" role="alert">
+      <p><strong>The floor could not be loaded.</strong> {{ error }}</p>
+      <button type="button" (click)="store.start()">Try again</button>
+    </div>
+  } @else {
+    <mp-kpi-strip [totals]="store.totals()" [machineCount]="store.machineCount()" />
+
+    <div class="toolbar">
+      <ul class="legend" aria-label="Legend">
+        <li><span class="swatch running"></span>Running</li>
+        <li><span class="swatch idle"></span>Planned stop (doffing, count change)</li>
+        <li><span class="swatch stopped"></span>Breakdown</li>
+        <li><span class="swatch offline"></span>Offline</li>
+      </ul>
+      <mp-demo-controls [sections]="store.layout()?.sections ?? []" />
+    </div>
+
+    <div class="workspace" [class.with-drawer]="store.selected()">
+      <div class="floor" aria-label="Mill floor, in process order">
+        @for (section of store.sections(); track section.layout.id) {
+          <mp-section-panel
+            [section]="section"
+            [selectedId]="store.selectedId()"
+            [attr.data-kind]="section.layout.kind"
+            (pick)="store.select($event)"
+          />
+        } @empty {
+          <p class="loading">Loading the floor…</p>
+        }
+      </div>
+
+      @if (store.selected(); as selection) {
+        <mp-machine-drawer
+          [selection]="selection"
+          [history]="store.selectedHistory()"
+          [now]="store.now()"
+          (closed)="store.select(null)"
+        />
+      }
+    </div>
+  }
+</div>

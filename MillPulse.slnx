@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MillPulse.AppHost/MillPulse.AppHost.csproj" />
+    <Project Path="src/MillPulse.ServiceDefaults/MillPulse.ServiceDefaults.csproj" />
+    <Project Path="src/MillPulse.Core/MillPulse.Core.csproj" />
+    <Project Path="src/MillPulse.Broker/MillPulse.Broker.csproj" />
+    <Project Path="src/MillPulse.Simulator/MillPulse.Simulator.csproj" />
+    <Project Path="src/MillPulse.Api/MillPulse.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MillPulse.Core.Tests/MillPulse.Core.Tests.csproj" />
+    <Project Path="tests/MillPulse.Api.Tests/MillPulse.Api.Tests.csproj" />
+  </Folder>
+</Solution>

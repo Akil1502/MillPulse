@@ -1,0 +1,67 @@
+<aside class="drawer" aria-labelledby="drawer-title">
+  <header>
+    <div>
+      <h2 id="drawer-title">{{ selection().machine.code }}</h2>
+      <p class="subtitle">{{ selection().section.kindLabel }} · {{ selection().section.name }}</p>
+    </div>
+    <button type="button" class="close" aria-label="Close machine details" (click)="closed.emit()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+    </button>
+  </header>
+
+  <div class="status" [attr.data-state]="state()" aria-live="polite">
+    <span class="dot" aria-hidden="true"></span>
+    <div>
+      <p class="state">
+        {{ stateLabel() }}
+        @if (reason(); as r) {
+          <span class="reason">· {{ r }}</span>
+        }
+      </p>
+      @if (since(); as s) {
+        <p class="since">for {{ s }}</p>
+      }
+    </div>
+  </div>
+
+  <dl class="metrics">
+    <div class="metric wide">
+      <dt>{{ selection().section.speedLabel }}</dt>
+      <dd>
+        <span class="value">{{ speed() }}</span> <span class="unit">{{ selection().section.speedUnit }}</span>
+        <span class="aside">{{ speedOfRated() }} of rated</span>
+      </dd>
+    </div>
+    <div class="metric">
+      <dt>Efficiency, 2-min average</dt>
+      <dd><span class="value">{{ efficiency() }}</span></dd>
+    </div>
+    <div class="metric">
+      <dt>{{ selection().section.breaksLabel }}</dt>
+      <dd><span class="value">{{ breaks() }}</span> <span class="unit">/ h</span></dd>
+    </div>
+    <div class="metric">
+      <dt>Motor temperature</dt>
+      <dd><span class="value">{{ temperature() }}</span> <span class="unit">°C</span></dd>
+    </div>
+    <div class="metric">
+      <dt>Room humidity</dt>
+      <dd><span class="value">{{ humidity() }}</span> <span class="unit">% RH</span></dd>
+    </div>
+  </dl>
+
+  <section class="chart" aria-labelledby="chart-title">
+    <h3 id="chart-title">Speed, last 3 minutes</h3>
+    <mp-sparkline
+      [points]="history()"
+      [now]="now()"
+      [windowMs]="historyWindowMs"
+      [label]="'Speed of ' + selection().machine.code + ' over the last 3 minutes, as a share of rated speed'"
+    />
+    <p class="axis"><span>3 min ago</span><span>now</span></p>
+  </section>
+
+  <p class="rated">
+    Rated {{ ratedSpeed() }} {{ selection().section.speedUnit }} · {{ ratedOutput() }} kg/h
+  </p>
+</aside>

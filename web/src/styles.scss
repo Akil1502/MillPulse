@@ -1,0 +1,54 @@
+// Design tokens: a dark "control room" theme. State colours are the same everywhere in the app.
+:root {
+  color-scheme: dark;
+
+  --bg: #0a0e13;
+  --surface: #11171f;
+  --surface-2: #18212c;
+  --border: #233142;
+  --text: #e6edf3;
+  --muted: #9aa8b8;
+  --brand: #22d3ee;
+
+  --running: #22c55e;
+  --idle: #f59e0b;
+  --stopped: #ef4444;
+  --offline: #5b6b7f;
+
+  --radius: 10px;
+  --font: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', sans-serif;
+  --mono: 'Cascadia Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--brand);
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

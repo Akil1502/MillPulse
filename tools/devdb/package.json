@@ -1,0 +1,26 @@
+{
+  "name": "millpulse-devdb",
+  "private": true,
+  "description": "A real PostgreSQL server for local development, without Docker or a system install.",
+  "type": "module",
+  "scripts": {
+    "start": "node devdb.mjs start",
+    "stop": "node devdb.mjs stop",
+    "status": "node devdb.mjs status",
+    "serve": "node devdb.mjs serve"
+  },
+  "dependencies": {
+    "embedded-postgres": "18.7.0-beta.19",
+    "pg": "^8.16.0"
+  },
+  "allowScripts": {
+    "@embedded-postgres/windows-x64@18.7.0-beta.19": true,
+    "@embedded-postgres/linux-x64@18.7.0-beta.19": true,
+    "@embedded-postgres/linux-arm64@18.7.0-beta.19": true,
+    "@embedded-postgres/darwin-x64@18.7.0-beta.19": true,
+    "@embedded-postgres/darwin-arm64@18.7.0-beta.19": true
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

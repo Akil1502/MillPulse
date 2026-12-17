@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure logic: floor blueprint, telemetry contract, machine simulation, live floor state, shifts.
+       No ASP.NET, database or MQTT dependencies, so everything here is unit-testable. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="MillPulse.Core.Tests" />
+  </ItemGroup>
+</Project>
