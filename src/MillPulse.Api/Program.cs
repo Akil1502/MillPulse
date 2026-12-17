@@ -4,10 +4,13 @@ using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Data;
+using MillPulse.Api.Downtime;
 using MillPulse.Api.Floor;
 using MillPulse.Api.Plant;
+using MillPulse.Api.Reporting;
 using MillPulse.Api.Scenarios;
 using MillPulse.Api.Telemetry;
+using MillPulse.Core.Downtime;
 using MillPulse.Core.Live;
 using MillPulse.Core.Shifts;
 using MillPulse.Core.Telemetry;
@@ -26,6 +29,8 @@ builder.Services.Configure<PlantOptions>(builder.Configuration.GetSection(PlantO
 builder.Services.Configure<MqttOptions>(builder.Configuration.GetSection(MqttOptions.Section));
 builder.Services.Configure<IngestionOptions>(builder.Configuration.GetSection(IngestionOptions.Section));
 builder.Services.Configure<RealtimeOptions>(builder.Configuration.GetSection(RealtimeOptions.Section));
+builder.Services.Configure<RollupOptions>(builder.Configuration.GetSection(RollupOptions.Section));
+builder.Services.Configure<DowntimeOptions>(builder.Configuration.GetSection(DowntimeOptions.Section));
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new ShiftCalendar(
@@ -37,6 +42,20 @@ builder.Services.AddSingleton<LiveFloorState>(sp => new LiveFloorState(
 builder.Services.AddSingleton<TelemetryPipeline>();
 builder.Services.AddHostedService<TelemetryBatchWriter>();
 builder.Services.AddHostedService<PartitionMaintenanceService>();
+
+// Downtime: stops detected on the ingestion path, written to downtime_events in the background.
+builder.Services.AddSingleton<StopTracker>();
+builder.Services.AddSingleton<DowntimeRecorder>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DowntimeRecorder>());
+
+// Reporting: raw telemetry rolled up into minute and shift counters.
+builder.Services.AddSingleton<RollupJob>();
+builder.Services.AddScoped<ShiftReportService>();
+if (builder.Configuration.GetValue($"{RollupOptions.Section}:{nameof(RollupOptions.Enabled)}", true))
+{
+    builder.Services.AddHostedService<RollupService>();
+}
+
 if (builder.Configuration.GetValue($"{MqttOptions.Section}:{nameof(MqttOptions.Enabled)}", true))
 {
     builder.Services.AddSingleton<MqttBridge>();
@@ -65,6 +84,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(ScenarioEndpoints.RateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy(DowntimeEndpoints.RateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
 });
 
 var app = builder.Build();
@@ -84,6 +106,8 @@ if (app.Environment.IsDevelopment())
 app.MapDefaultEndpoints();
 app.MapFloorEndpoints();
 app.MapScenarioEndpoints();
+app.MapReportEndpoints();
+app.MapDowntimeEndpoints();
 app.MapHub<FloorHub>(FloorHub.Path);
 
 app.Run();

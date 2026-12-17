@@ -96,3 +96,107 @@ export const STATE_LABELS: Record<MachineState, string> = {
   stopped: 'Breakdown',
   offline: 'Offline',
 };
+
+// Shift reports
+
+export interface Oee {
+  oee: number;
+  availability: number;
+  performance: number | null;
+  quality: number | null;
+  plannedHours: number;
+  fullyProductiveHours: number;
+  downtimeLossHours: number;
+  speedLossHours: number;
+  qualityLossHours: number;
+}
+
+export interface ShiftSummary {
+  date: string;
+  shift: string;
+  start: string;
+  end: string;
+  oee: number | null;
+}
+
+export interface SectionReport {
+  code: string;
+  name: string;
+  kind: MachineKind;
+  machines: number;
+  oee: Oee;
+  outputKg: number;
+  wasteKg: number;
+}
+
+export interface HourReport {
+  hour: number;
+  start: string;
+  oee: number | null;
+  availability: number | null;
+  yarnKg: number;
+}
+
+export interface LossReport {
+  reason: StopCode;
+  planned: boolean;
+  minutes: number;
+  stops: number;
+  /** Of the stop time operators were asked to explain, the share they did; null when none needed asking. */
+  confirmedShare: number | null;
+}
+
+export interface MachineReport {
+  id: number;
+  code: string;
+  sectionCode: string;
+  oee: Oee;
+  outputKg: number;
+  wasteKg: number;
+  breaks: number;
+  stops: number;
+  downtimeMinutes: number;
+  mainReason: StopCode | null;
+}
+
+export interface ShiftReport {
+  plantName: string;
+  timeZone: string;
+  date: string;
+  shift: string;
+  start: string;
+  end: string;
+  inProgress: boolean;
+  dataUntil: string;
+  plant: Oee;
+  yarnKg: number;
+  wasteKg: number;
+  /** Share of breakdown time needing a reason that an operator confirmed; null when no stop needed one. */
+  reasonsConfirmed: number | null;
+  sections: SectionReport[];
+  hours: HourReport[];
+  losses: LossReport[];
+  machines: MachineReport[];
+}
+
+// Downtime reasons from the floor
+
+export interface DowntimeEvent {
+  id: number;
+  machineId: number;
+  machineCode: string;
+  startedAt: string;
+  endedAt: string | null;
+  durationSeconds: number;
+  state: MachineState;
+  reportedCode: StopCode;
+  confirmedCode: StopCode | null;
+  reason: StopCode;
+  needsReason: boolean;
+}
+
+export interface SectionDowntime {
+  sectionCode: string;
+  sectionName: string;
+  events: DowntimeEvent[];
+}

@@ -1,16 +1,20 @@
 <a class="skip-link" href="#main">Skip to content</a>
-<header class="topbar">
-  <a class="brand" routerLink="/" aria-label="MillPulse home">
-    <svg viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="8" />
-      <path d="M5 17h5l3-7 4 13 3-9 2 3h5" />
-    </svg>
-    <span>MillPulse</span>
-  </a>
-  <nav aria-label="Main">
-    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Live floor</a>
-  </nav>
-</header>
+@if (showTopbar()) {
+  <header class="topbar">
+    <a class="brand" routerLink="/" aria-label="MillPulse home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" />
+        <path d="M5 17h5l3-7 4 13 3-9 2 3h5" />
+      </svg>
+      <span>MillPulse</span>
+    </a>
+    <nav aria-label="Main">
+      <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Live floor</a>
+      <a routerLink="/reports" routerLinkActive="active" ariaCurrentWhenActive="page">Shift report</a>
+      <a routerLink="/operator" routerLinkActive="active" ariaCurrentWhenActive="page">Operator</a>
+    </nav>
+  </header>
+}
 <main id="main" tabindex="-1">
   <router-outlet />
 </main>

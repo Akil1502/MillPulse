@@ -75,8 +75,7 @@ import { FloorTotals } from '../core/models';
       margin: 6px 0 0;
     }
     .value {
-      font: 600 26px/1.1 var(--mono);
-      font-variant-numeric: tabular-nums;
+      font: 600 26px/1.1 var(--font);
     }
     .value small {
       font-size: 13px;

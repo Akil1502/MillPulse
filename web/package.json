@@ -5,6 +5,7 @@
     "ng": "ng",
     "start": "node scripts/dev-server.mjs",
     "build": "ng build",
+    "serve:dist": "node scripts/serve-dist.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "ng test --watch=false",
     "format": "prettier --write \"src/**/*.{ts,html,scss}\""
@@ -18,6 +19,7 @@
     "@angular/forms": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
+    "@angular/service-worker": "^22.3.0",
     "@microsoft/signalr": "^11.0.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"

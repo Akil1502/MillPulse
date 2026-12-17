@@ -77,6 +77,9 @@ public sealed class MachineSimulator
         var breaks = running
             ? SamplePoisson(_profile.BreaksPerHour * seconds / 3600 * speedRatio * HumidityFactor(humidityPct))
             : 0;
+        var wasteKg = running
+            ? Math.Min(outputKg, outputKg * _profile.Waste.Fraction * (0.8 + 0.4 * _rng.NextDouble()) + breaks * _profile.Waste.KgPerBreak)
+            : 0;
 
         // Motors warm up while running and cool towards the room temperature when stopped (time constant 2 min).
         var targetTemperature = running ? _profile.RunningTemperatureC * (0.9 + 0.1 * speedRatio) : ambientC;
@@ -91,7 +94,8 @@ public sealed class MachineSimulator
             Math.Round(outputKg, 6),
             breaks,
             Math.Round(_temperatureC, 1),
-            Math.Round(humidityPct, 1));
+            Math.Round(humidityPct, 1),
+            Math.Round(wasteKg, 6));
     }
 
     /// <summary>Stops the machine for a known time, for example a power cut. Overrides any current stop.</summary>

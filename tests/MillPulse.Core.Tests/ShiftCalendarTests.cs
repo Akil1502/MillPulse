@@ -47,4 +47,42 @@ public sealed class ShiftCalendarTests
 
         Assert.Equal("B", shift.Name);
     }
+
+    [Theory]
+    [InlineData("A", 6, 0)]
+    [InlineData("B", 14, 0)]
+    [InlineData("C", 22, 0)]
+    public void Shift_on_a_production_date(string name, int startHour, int dayOffset)
+    {
+        var shift = Calendar.Shift(new DateOnly(2026, 12, 17), name);
+
+        Assert.Equal(new DateTimeOffset(2026, 12, 17 + dayOffset, startHour, 0, 0, Ist), shift.Start);
+        Assert.Equal(new DateOnly(2026, 12, 17), Calendar.ProductionDate(shift));
+    }
+
+    [Fact]
+    public void Shift_C_runs_into_the_next_morning_but_belongs_to_the_day_it_started()
+    {
+        var shift = Calendar.ShiftAt(new DateTimeOffset(2026, 12, 18, 2, 0, 0, Ist));
+
+        Assert.Equal(new DateOnly(2026, 12, 17), Calendar.ProductionDate(shift));
+        Assert.Equal(Calendar.Shift(new DateOnly(2026, 12, 17), "C"), shift);
+    }
+
+    [Fact]
+    public void Previous_shift_wraps_across_days()
+    {
+        var a = Calendar.Shift(new DateOnly(2026, 12, 18), "A");
+
+        Assert.Equal(Calendar.Shift(new DateOnly(2026, 12, 17), "C"), Calendar.Previous(a));
+    }
+
+    [Theory]
+    [InlineData("A", true)]
+    [InlineData("C", true)]
+    [InlineData("a", false)]
+    [InlineData("D", false)]
+    [InlineData(null, false)]
+    public void Only_A_B_and_C_are_shift_names(string? name, bool expected) =>
+        Assert.Equal(expected, ShiftCalendar.IsShiftName(name));
 }

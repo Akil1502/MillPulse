@@ -78,6 +78,7 @@ public sealed partial class TelemetryBatchWriter(
             await importer.WriteAsync((short)Math.Clamp(m.Breaks, 0, short.MaxValue), NpgsqlDbType.Smallint, cancellationToken);
             await importer.WriteAsync((float)m.TemperatureC, NpgsqlDbType.Real, cancellationToken);
             await importer.WriteAsync((float)m.HumidityPct, NpgsqlDbType.Real, cancellationToken);
+            await importer.WriteAsync((float)m.WasteKg, NpgsqlDbType.Real, cancellationToken);
         }
 
         await importer.CompleteAsync(cancellationToken);

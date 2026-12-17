@@ -15,8 +15,16 @@
   --stopped: #ef4444;
   --offline: #5b6b7f;
 
+  // Chart series, in this fixed order (validated for colour-blind separation on --surface).
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --on-series: #0a0e13;
+
   --radius: 10px;
-  --font: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', sans-serif;
+  --font: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', 'Noto Sans Tamil',
+    'Nirmala UI', Latha, sans-serif;
   --mono: 'Cascadia Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
 }
 

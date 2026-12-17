@@ -28,6 +28,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:millpulse", ConnectionString);
         builder.UseSetting("Mqtt:Enabled", "false");
+        // Tests run the rollup job themselves, on their own time ranges.
+        builder.UseSetting("Rollup:Enabled", "false");
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<ISimulatorCommandSender>();
