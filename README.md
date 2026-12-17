@@ -3,7 +3,9 @@
 **A live digital twin of a spinning mill floor.** 210 simulated machines, from the blow room to the
 winding section, stream telemetry over MQTT once a second. A .NET 10 service stores every reading in
 PostgreSQL and pushes the state of the floor to an Angular dashboard over SignalR, so a stopped machine
-turns red on screen within a second.
+turns red on screen within a second. Behind the live view, a background job turns the readings into OEE
+per machine, section and shift, and operators confirm why machines stopped from their phones, in Tamil
+or English.
 
 ![The live floor during a power cut in Ring Spinning A](docs/images/live-floor.png)
 
@@ -17,11 +19,31 @@ turns red on screen within a second.
 | **Real-time pipeline** | MQTT ingestion through a bounded channel, binary `COPY` into PostgreSQL in batches, SignalR deltas twice a second with only the machines that changed. |
 | **Time-series storage** | Telemetry table range-partitioned by day, with partitions created ahead and old ones dropped by a background service. About 18 million rows a day. |
 | **Domain modelling** | Six machine kinds with their own speeds, units, stop reasons and break rates. Planned stops (doffing, count change) are told apart from breakdowns. Production is counted per shift (A, B, C) in the plant's time zone. |
-| **Realistic simulation** | Each machine has its own wear, hazard-based random stops, ramp-up after a restart and motor temperature that warms and cools. End breaks rise when the room humidity drifts. Seeded, so a run can be repeated exactly. |
+| **OEE, computed properly** | Availability × performance × quality from summed times (the standard loss model), never an average of percentages. Rolled up in SQL per minute and per shift by a job with a watermark; every write is an upsert, so any period can be recomputed and gives the same numbers. |
+| **Reporting** | Shift report with OEE, its losses, hourly OEE, stops by reason, sections and the weakest machines. Charts are built without a chart library, each with hover details and a table view. Excel export (ClosedXML) with a sheet per table. |
+| **Operator app** | A phone page that installs as an app (service worker and manifest) and opens without a connection. It refreshes only while on screen, has large touch targets, and works in English and Tamil, using the words the shop floor uses. |
+| **Realistic simulation** | Each machine has its own wear, hazard-based random stops, ramp-up after a restart and motor temperature that warms and cools. End breaks and waste rise when the room humidity drifts. Seeded, so a run can be repeated exactly. |
 | **Cloud-native .NET** | .NET Aspire runs all five processes with one command, with OpenTelemetry traces, metrics and logs, health checks and service discovery. |
-| **Modern Angular** | Angular 22, standalone components, signals, zoneless change detection, `OnPush` everywhere. Unchanged machines keep the same object, so only the tiles that changed re-render. 76 kB initial download. |
+| **Modern Angular** | Angular 22, standalone components, signals, `httpResource`, zoneless change detection, `OnPush` everywhere. Unchanged machines keep the same object, so only the tiles that changed re-render. 81 kB initial download; each page loads on demand. |
 | **Accessible UI** | Every tile is a button with a spoken label ("RA-07: breakdown, power failure"), states have patterns as well as colours, keyboard support, reduced-motion support. |
-| **Tested** | 87 tests: simulator and live-state logic, API integration tests against a real PostgreSQL and a real SignalR connection, and Angular unit tests with Vitest. |
+| **Tested** | 156 tests: simulator, OEE and live-state logic, API integration tests against a real PostgreSQL and a real SignalR connection, and Angular unit tests with Vitest. |
+
+## Shift reports and stop reasons
+
+![The shift report: OEE, where the time went, OEE by hour, stops by reason and sections](docs/images/shift-report.png)
+
+Every 30 seconds a background job rolls the new readings up into OEE per machine, section, hour and shift.
+The shift report shows where the planned machine-hours went, and **Export to Excel** downloads the same
+report as a workbook.
+
+<p align="center">
+  <img src="docs/images/operator-phone.png" alt="The operator page on a phone: the list of stops in English, and the reason buttons in Tamil" width="640">
+</p>
+
+When a machine breaks down for more than a minute, it waits on the operator page until someone on the
+floor taps it and picks the reason. The report then uses the reason the operator gave, and shows how much
+of the breakdown time has one. The reasons behind this design are in
+[decision record 4](docs/adr/0004-oee-rollups-and-confirmed-stop-reasons.md).
 
 ## Architecture
 
@@ -37,11 +59,16 @@ flowchart LR
         channel --> writer["batch writer<br/>binary COPY"]
         bridge --> live["live floor state<br/>(in memory)"]
         live --> broadcaster["broadcaster<br/>deltas every 500 ms"]
+        bridge --> stops["stop tracker"] --> recorder["downtime recorder"]
+        rollup["rollup job<br/>every 30 s"]
     end
 
     writer --> pg[("PostgreSQL<br/>partitioned by day")]
+    recorder -- "stop events" --> pg
+    rollup -- "per minute, per shift" --> pg
     broadcaster -- "SignalR" --> web["Angular dashboard"]
-    web -- "REST: layout, scenarios" --> api
+    web -- "REST: layout, scenarios, reports" --> api
+    phone["Operator app<br/>(installable)"] -- "REST: stops, reasons" --> api
 ```
 
 - **Simulator** gets the machine list from the API, steps every machine once a second and publishes a
@@ -55,6 +82,10 @@ flowchart LR
   that idle tiles still stay fresh. Machines that stop reporting are shown as offline after 10 seconds.
 - **Dashboard** loads the layout once, takes a full snapshot when it connects (and after every
   reconnect), then applies deltas.
+- **Stop tracker** turns each machine's state changes into stop events with the code the machine
+  reported. They are written in batches, with at most one open stop per machine.
+- **Rollup job** reads telemetry into one row per machine per minute, then per shift, from a watermark
+  with a few minutes of overlap for late readings. Reports read these rows, never the raw telemetry.
 
 The reasons behind the main choices are written up as decision records in [docs/adr](docs/adr).
 
@@ -69,7 +100,9 @@ dotnet run --project src/MillPulse.AppHost
 ```
 
 The Aspire dashboard opens with links to every process. Open the **web** endpoint for the live floor.
-The API's reference documentation is at `/scalar` on the **api** endpoint.
+The shift report is at `/reports` and the operator page at `/operator` (try it at a phone width).
+Reports fill in about a minute after start. The API's reference documentation is at `/scalar` on the
+**api** endpoint.
 
 <details>
 <summary>Running the pieces without Aspire</summary>
@@ -84,6 +117,22 @@ npm start --prefix web                # http://localhost:4200
 
 </details>
 
+<details>
+<summary>Trying the installable operator app</summary>
+
+The service worker runs only in a production build, which the dev server does not serve. Build the web
+app and serve it with the small static server in `web/scripts`, which forwards API calls to
+`localhost:5180` (set `services__api__http__0` to use another address):
+
+```powershell
+npm run build --prefix web
+npm run serve:dist --prefix web       # http://localhost:4300/operator
+```
+
+Then install it from the browser's menu. It opens even when the server is down, and says so.
+
+</details>
+
 ## Tests
 
 ```powershell
@@ -94,9 +143,9 @@ npm test --prefix web
 
 | Suite | What it covers |
 |---|---|
-| `tests/MillPulse.Core.Tests` | Floor layout, simulator behaviour and repeatability, power cuts, efficiency and break-rate maths, change detection and stale machines, shift boundaries. |
-| `tests/MillPulse.Api.Tests` | REST endpoints, validation and problem details, rate limiting, SignalR snapshot and live push, bulk `COPY` and partition maintenance against real PostgreSQL. |
-| `web` (Vitest) | Store logic (snapshots, deltas, stale deltas, selection), API error messages, formatting in the plant's time zone, tile labels. |
+| `tests/MillPulse.Core.Tests` | Floor layout, simulator behaviour and repeatability, waste, power cuts, efficiency and break-rate maths, OEE time model, stop tracking, which stops need a reason, change detection and stale machines, shift boundaries. |
+| `tests/MillPulse.Api.Tests` | REST endpoints, validation and problem details, rate limiting, SignalR snapshot and live push, bulk `COPY` and partition maintenance, minute and shift rollups (and rolling up again), shift report and Excel export, stop events and confirming reasons, all against real PostgreSQL. |
+| `web` (Vitest) | Store logic (snapshots, deltas, stale deltas, selection), API error messages, formatting in the plant's time zone, tile labels, the shift report, the operator page in English and Tamil, and a check that every English text has a Tamil one. |
 
 ## Project layout
 
@@ -110,14 +159,14 @@ src/
   MillPulse.Api              Ingestion, storage, REST, SignalR
 web/                         Angular dashboard
 tools/devdb/                 Local PostgreSQL without Docker
-docs/                        Plan and decision records
+docs/                        Plan, decision records and screenshots
 ```
 
 ## Roadmap
 
-The live floor is phase 1. Next: OEE and shift reports, downtime reasons entered by operators on the
-floor (in Tamil and English), alert rules and maintenance work orders, replaying any past shift,
-and scaling out with a Redis backplane. See [docs/PLAN.md](docs/PLAN.md).
+The live floor was phase 1; OEE, shift reports and operator stop reasons were phase 2. Next: alert rules
+and maintenance work orders, replaying any past shift, and scaling out with a Redis backplane. See
+[docs/PLAN.md](docs/PLAN.md).
 
 ## Note
 

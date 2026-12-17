@@ -1,0 +1,233 @@
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>Shift report</h1>
+      @if (data(); as report) {
+        <p class="sub">
+          Shift {{ report.shift }} · {{ formatDate(report.date) }} · {{ period() }}
+          <span class="status" [class.live]="report.inProgress">{{ status() }}</span>
+        </p>
+      }
+    </div>
+
+    <form class="pickers" (submit)="$event.preventDefault()">
+      <label>
+        <span>Date</span>
+        <input
+          #dateInput
+          type="date"
+          [value]="selection()?.date ?? ''"
+          [max]="today() ?? ''"
+          (change)="go(dateInput.value, selection()?.shift ?? 'A')"
+        />
+      </label>
+      <label>
+        <span>Shift</span>
+        <select #shiftInput [value]="selection()?.shift ?? ''" (change)="go(selection()?.date ?? '', shiftInput.value)">
+          @for (name of shiftNames; track name) {
+            <option [value]="name">{{ name }}</option>
+          }
+        </select>
+      </label>
+      @if (excelUrl(); as url) {
+        <a class="button" [href]="url" download>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" /></svg>
+          Export to Excel
+        </a>
+      }
+    </form>
+  </header>
+
+  @if (recent.hasValue()) {
+    <nav class="recent" aria-label="Recent shifts">
+      @for (item of recent.value(); track item.start) {
+        <a
+          [routerLink]="[]"
+          [queryParams]="{ date: item.date, shift: item.shift }"
+          [class.selected]="isSelected(item)"
+          [attr.aria-current]="isSelected(item) ? 'page' : null"
+        >
+          <span class="when">{{ item.shift }} · {{ formatDate(item.date) }}</span>
+          <span class="value">{{ share(item.oee) }}</span>
+        </a>
+      }
+    </nav>
+  }
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (data(); as report) {
+    <section class="tiles" aria-label="Shift figures">
+      <div class="tile hero">
+        <p class="label">OEE</p>
+        <p class="value">{{ percent(report.plant.oee) }}</p>
+        <p class="note">Availability × performance × quality</p>
+      </div>
+      <div class="tile">
+        <p class="label">Availability</p>
+        <p class="value">{{ percent(report.plant.availability) }}</p>
+        <p class="note">time running</p>
+      </div>
+      <div class="tile">
+        <p class="label">Performance</p>
+        <p class="value">{{ share(report.plant.performance) }}</p>
+        <p class="note">speed against rated</p>
+      </div>
+      <div class="tile">
+        <p class="label">Quality</p>
+        <p class="value">{{ share(report.plant.quality) }}</p>
+        <p class="note">output not wasted</p>
+      </div>
+      <div class="tile">
+        <p class="label">Yarn produced</p>
+        <p class="value">{{ decimal(report.yarnKg) }}<small> kg</small></p>
+        <p class="note">good output of the ring frames</p>
+      </div>
+      <div class="tile">
+        <p class="label">Waste</p>
+        <p class="value">{{ decimal(report.wasteKg) }}<small> kg</small></p>
+        <p class="note">all sections</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Where the time went</h2>
+      <p class="hint">{{ decimal(report.plant.plannedHours) }} machine-hours of planned time, split into the OEE losses.</p>
+      <mp-loss-bar [oee]="report.plant" />
+    </section>
+
+    <div class="two">
+      <section class="card">
+        <h2>OEE by hour</h2>
+        <mp-hour-chart [hours]="report.hours" [timeZone]="report.timeZone" [average]="report.plant.plannedHours > 0 ? report.plant.oee : null" />
+      </section>
+
+      <section class="card">
+        <h2>Stops by reason</h2>
+        @if (report.losses.length === 0) {
+          <p class="empty">No stops in this shift.</p>
+        } @else {
+          <table class="losses">
+            <thead>
+              <tr>
+                <th scope="col">Reason</th>
+                <th scope="col" class="bar-col">Minutes stopped</th>
+                <th scope="col">Stops</th>
+                <th scope="col">Reason confirmed</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (loss of report.losses; track loss.reason) {
+                <tr>
+                  <th scope="row">
+                    {{ reason(loss.reason) }}
+                    <span class="tag">{{ loss.planned ? 'Planned' : 'Breakdown' }}</span>
+                  </th>
+                  <td class="bar-col">
+                    <div class="cell">
+                      <span class="hbar"><span class="fill" [style.width.%]="lossWidth(loss)"></span></span>
+                      <span class="amount">{{ decimal(loss.minutes) }}</span>
+                    </div>
+                  </td>
+                  <td>{{ loss.stops }}</td>
+                  <td>{{ share(loss.confirmedShare) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <p class="hint">
+            @if (report.reasonsConfirmed !== null) {
+              Operators have confirmed the reason for {{ percent(report.reasonsConfirmed) }} of the breakdown time that
+              needs one.
+            } @else {
+              No breakdown in this shift needed a reason from an operator.
+            }
+            <a routerLink="/operator">Confirm reasons</a>
+          </p>
+        }
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Sections</h2>
+      <div class="scroll">
+        <table class="grid">
+          <thead>
+            <tr>
+              <th scope="col">Section</th>
+              <th scope="col">Machines</th>
+              <th scope="col" class="meter-col">OEE</th>
+              <th scope="col">Availability</th>
+              <th scope="col">Performance</th>
+              <th scope="col">Quality</th>
+              <th scope="col">Output (kg)</th>
+              <th scope="col">Waste (kg)</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (section of report.sections; track section.code) {
+              <tr>
+                <th scope="row">{{ section.name }}</th>
+                <td>{{ section.machines }}</td>
+                <td class="meter-col">
+                  <div class="cell">
+                    <span class="meter"><span class="fill" [style.width.%]="section.oee.oee * 100"></span></span>
+                    <span>{{ percent(section.oee.oee) }}</span>
+                  </div>
+                </td>
+                <td>{{ percent(section.oee.availability) }}</td>
+                <td>{{ share(section.oee.performance) }}</td>
+                <td>{{ share(section.oee.quality) }}</td>
+                <td>{{ decimal(section.outputKg) }}</td>
+                <td>{{ decimal(section.wasteKg) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card worst">
+      <h2>Machines with the lowest OEE</h2>
+      @if (worstMachines().length === 0) {
+        <p class="empty">No machine data for this shift.</p>
+      } @else {
+        <div class="scroll">
+          <table class="grid">
+            <thead>
+              <tr>
+                <th scope="col">Machine</th>
+                <th scope="col">OEE</th>
+                <th scope="col">Availability</th>
+                <th scope="col">Performance</th>
+                <th scope="col">Quality</th>
+                <th scope="col">Stops</th>
+                <th scope="col">Minutes stopped</th>
+                <th scope="col">Main reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (machine of worstMachines(); track machine.id) {
+                <tr>
+                  <th scope="row" class="mono">{{ machine.code }}</th>
+                  <td>{{ percent(machine.oee.oee) }}</td>
+                  <td>{{ percent(machine.oee.availability) }}</td>
+                  <td>{{ share(machine.oee.performance) }}</td>
+                  <td>{{ share(machine.oee.quality) }}</td>
+                  <td>{{ machine.stops }}</td>
+                  <td>{{ decimal(machine.downtimeMinutes) }}</td>
+                  <td class="text">{{ reason(machine.mainReason) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      <p class="hint">Every machine is in the Excel export.</p>
+    </section>
+  } @else if (!error()) {
+    <p class="loading">Loading the report…</p>
+  }
+</div>

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
+using MillPulse.Api.Downtime;
+using MillPulse.Core.Downtime;
 using MillPulse.Core.Live;
 using MillPulse.Core.Telemetry;
 using MQTTnet;
@@ -10,13 +12,15 @@ namespace MillPulse.Api.Telemetry;
 
 /// <summary>
 /// The API's single MQTT connection. It subscribes to every machine's telemetry, updates the live floor state at
-/// once (so the floor map is never held up by the database) and queues the reading for storage. It also publishes
+/// once (so the floor map is never held up by the database), detects stops, and queues the reading for storage. It also publishes
 /// demo commands to the simulator. Reconnects automatically if the broker restarts.
 /// </summary>
 public sealed partial class MqttBridge(
     IOptions<MqttOptions> options,
     TelemetryPipeline pipeline,
     LiveFloorState floor,
+    StopTracker stops,
+    DowntimeRecorder downtime,
     ILogger<MqttBridge> logger) : BackgroundService, ISimulatorCommandSender, IHealthCheck
 {
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(2);
@@ -121,6 +125,11 @@ public sealed partial class MqttBridge(
         }
         else
         {
+            foreach (var transition in stops.Observe(message))
+            {
+                downtime.Post(transition);
+            }
+
             pipeline.Enqueue(message);
         }
 

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MillPulse.Api.Downtime;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Telemetry;
 using MillPulse.Core.Floor;
@@ -31,6 +32,7 @@ public static partial class DatabaseInitializer
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var retentionDays = services.GetRequiredService<IOptions<IngestionOptions>>().Value.RetentionDays;
         await TelemetryTable.MaintainPartitionsAsync(dataSource, today, retentionDays, cancellationToken);
+        await DowntimeRecorder.CloseInterruptedAsync(dataSource, cancellationToken);
 
         var machines = await db.Machines
             .AsNoTracking()

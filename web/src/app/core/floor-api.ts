@@ -23,19 +23,20 @@ export class FloorApi {
 }
 
 /** Turns an HTTP failure into a sentence a person can act on, using the API's problem details when present. */
-export function toFriendlyError(error: HttpErrorResponse): Observable<never> {
-  const problem = error.error as { title?: string; detail?: string } | null;
-  let message: string;
-  if (error.status === 0) {
-    message = 'Cannot reach the MillPulse API. Check that it is running.';
-  } else if (error.status === 429) {
-    message = 'Too many demo actions in a minute. Wait a moment and try again.';
-  } else if (problem?.detail) {
-    message = problem.detail;
-  } else if (problem?.title) {
-    message = problem.title;
-  } else {
-    message = `The request failed (HTTP ${error.status}).`;
+export function friendlyMessage(error: unknown): string {
+  if (!(error instanceof HttpErrorResponse)) {
+    return error instanceof Error ? error.message : 'Something went wrong.';
   }
-  return throwError(() => new Error(message));
+  const problem = error.error as { title?: string; detail?: string } | null;
+  if (error.status === 0) {
+    return 'Cannot reach the MillPulse API. Check that it is running.';
+  }
+  if (error.status === 429) {
+    return 'Too many demo actions in a minute. Wait a moment and try again.';
+  }
+  return problem?.detail ?? problem?.title ?? `The request failed (HTTP ${error.status}).`;
+}
+
+export function toFriendlyError(error: HttpErrorResponse): Observable<never> {
+  return throwError(() => new Error(friendlyMessage(error)));
 }

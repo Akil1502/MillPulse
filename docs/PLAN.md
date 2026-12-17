@@ -12,12 +12,18 @@ Each phase ends with something that works end to end and can be shown.
 - Demo scenario: cut and restore the power to a section.
 - Unit and integration tests; local PostgreSQL without Docker.
 
-## Phase 2: Production and OEE
+## Phase 2: Production and OEE (done)
 
-- Rollup tables per machine per minute and per shift, filled by a background job.
-- OEE per machine, section and shift (availability, performance, quality).
-- Shift report page and Excel export.
-- Downtime reasons confirmed by operators: a phone-friendly page (installable PWA) in Tamil and English.
+- Rollup tables per machine per minute and per shift, filled by a background job with a watermark;
+  idempotent, so any range can be rolled up again.
+- OEE per machine, section, hour and shift (availability, performance, quality) from summed times.
+- Waste in the simulator (a share of output plus a little per end break), feeding the quality rate.
+- Stop events recorded from state changes, one open event per machine.
+- Shift report page: OEE and its losses, hourly OEE, stops by reason, sections, lowest machines.
+- Excel export with a sheet per table.
+- Downtime reasons confirmed by operators: a phone page in Tamil and English that installs as an app
+  and opens without a connection.
+- Decision record: [0004](adr/0004-oee-rollups-and-confirmed-stop-reasons.md).
 
 ## Phase 3: Alerts and maintenance
 

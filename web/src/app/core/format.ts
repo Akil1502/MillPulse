@@ -44,3 +44,15 @@ export function formatClock(iso: string | Date, timeZone: string): string {
 export function machineNumber(code: string): string {
   return code.slice(code.lastIndexOf('-') + 1);
 }
+
+/** A production date such as "2026-12-17" as "17 Dec 2026". */
+export function formatDate(isoDate: string): string {
+  return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
+    new Date(`${isoDate}T00:00:00Z`),
+  );
+}
+
+/** A share that may be unknown (a machine that never ran has no performance). */
+export function formatShare(fraction: number | null | undefined): string {
+  return fraction === null || fraction === undefined ? '—' : formatPercent(fraction);
+}

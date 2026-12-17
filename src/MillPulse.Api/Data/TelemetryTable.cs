@@ -12,9 +12,9 @@ namespace MillPulse.Api.Data;
 public static partial class TelemetryTable
 {
     public const string CopyCommand =
-        "COPY telemetry (machine_id, ts, state, stop_code, speed, output_kg, breaks, temperature_c, humidity_pct) FROM STDIN (FORMAT BINARY)";
+        "COPY telemetry (machine_id, ts, state, stop_code, speed, output_kg, breaks, temperature_c, humidity_pct, waste_kg) FROM STDIN (FORMAT BINARY)";
 
-    /// <summary>Created by the initial migration.</summary>
+    /// <summary>The table as the initial migration created it. Later migrations add columns (waste_kg).</summary>
     public const string CreateSql = """
         CREATE TABLE telemetry (
             machine_id    integer     NOT NULL,
@@ -36,6 +36,11 @@ public static partial class TelemetryTable
         """;
 
     public const string DropSql = "DROP TABLE IF EXISTS telemetry;";
+
+    /// <summary>Added for OEE quality. Existing rows get 0: no waste was measured before.</summary>
+    public const string AddWasteSql = "ALTER TABLE telemetry ADD COLUMN waste_kg real NOT NULL DEFAULT 0;";
+
+    public const string DropWasteSql = "ALTER TABLE telemetry DROP COLUMN IF EXISTS waste_kg;";
 
     public static string PartitionName(DateOnly day) =>
         string.Create(CultureInfo.InvariantCulture, $"telemetry_p{day:yyyyMMdd}");

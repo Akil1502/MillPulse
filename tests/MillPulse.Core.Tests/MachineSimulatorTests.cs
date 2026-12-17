@@ -89,4 +89,27 @@ public sealed class MachineSimulatorTests
 
         Assert.Equal(expectedFactor, machine.HumidityFactor(humidity), precision: 6);
     }
+
+    [Fact]
+    public void Part_of_the_output_becomes_waste_and_more_when_humidity_raises_breaks()
+    {
+        static double WasteShare(double humidity)
+        {
+            var machine = new MachineSimulator(1, Ring, new Random(5), randomStartState: false);
+            double output = 0, waste = 0;
+            for (var i = 0; i < 8 * 3_600; i++)
+            {
+                var reading = machine.Step(Start.AddSeconds(i), Tick, humidity, 31);
+                Assert.InRange(reading.WasteKg, 0, reading.OutputKg);
+                output += reading.OutputKg;
+                waste += reading.WasteKg;
+            }
+
+            return waste / output;
+        }
+
+        var normal = WasteShare(55);
+        Assert.InRange(normal, 0.01, 0.03);
+        Assert.True(WasteShare(62) > normal);
+    }
 }

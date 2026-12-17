@@ -1,0 +1,147 @@
+<header class="bar">
+  <a class="home" routerLink="/" [attr.aria-label]="'MillPulse ' + t('dashboard')">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" />
+      <path d="M5 17h5l3-7 4 13 3-9 2 3h5" />
+    </svg>
+  </a>
+  <h1>{{ t('title') }}</h1>
+  <div class="lang" role="group" [attr.aria-label]="t('language')">
+    <button type="button" lang="en" [attr.aria-pressed]="i18n.lang() === 'en'" (click)="setLang('en')">English</button>
+    <button type="button" lang="ta" [attr.aria-pressed]="i18n.lang() === 'ta'" (click)="setLang('ta')">தமிழ்</button>
+  </div>
+</header>
+
+<div class="body">
+  @if (layout() === undefined) {
+    <p class="muted">{{ t('loading') }}</p>
+  } @else if (layout() === null) {
+    <p class="banner" role="alert">{{ t('offline') }}</p>
+  } @else if (!sectionCode()) {
+    <section aria-labelledby="choose-heading">
+      <h2 id="choose-heading">{{ t('chooseSection') }}</h2>
+      <p class="muted">{{ t('chooseSectionHint') }}</p>
+      <div class="sections">
+        @for (s of layout()!.sections; track s.code) {
+          <button type="button" (click)="chooseSection(s.code)">
+            <span class="code">{{ s.code }}</span>
+            <span>{{ i18n.sectionName(s.code, s.name) }}</span>
+          </button>
+        }
+      </div>
+    </section>
+  } @else {
+    <div class="picker">
+      <label for="section">{{ t('section') }}</label>
+      <select id="section" (change)="chooseSection($any($event.target).value)">
+        @for (s of layout()!.sections; track s.code) {
+          <option [value]="s.code" [selected]="s.code === sectionCode()">
+            {{ s.code }} · {{ i18n.sectionName(s.code, s.name) }}
+          </option>
+        }
+      </select>
+    </div>
+
+    @if (offline()) {
+      <p class="banner" role="alert">{{ t('offline') }}</p>
+    } @else if (current(); as data) {
+      <p class="muted updated">{{ t('updated', { time: clockAt(data.receivedAt) }) }}</p>
+    }
+
+    @if (current(); as data) {
+      <section aria-labelledby="needs-heading">
+        <h2 id="needs-heading">
+          {{ t('needsReason') }}
+          @if (needsReason().length > 0) {
+            <span class="count">{{ needsReason().length }}</span>
+          }
+        </h2>
+        @if (needsReason().length === 0) {
+          <p class="clear">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+            {{ t('allClear') }}
+          </p>
+        } @else {
+          <p class="muted">{{ t('needsReasonHint') }}</p>
+          <ul class="needs">
+            @for (stop of needsReason(); track stop.id) {
+              <li>
+                <button type="button" (click)="open(stop)">
+                  <span class="code">{{ stop.machineCode }}</span>
+                  <span class="when">{{ describe(stop) }}</span>
+                  <span class="says">{{ t('machineSays') }}: {{ i18n.reason(stop.reportedCode) }}</span>
+                  <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+
+      <section aria-labelledby="earlier-heading">
+        <h2 id="earlier-heading">{{ t('earlier') }}</h2>
+        @if (earlier().length === 0) {
+          <p class="muted">{{ t('noEarlier') }}</p>
+        } @else {
+          <ul class="earlier">
+            @for (stop of earlier(); track stop.id) {
+              <li>
+                <div class="what">
+                  <span class="code">{{ stop.machineCode }}</span>
+                  <span class="reason">
+                    {{ i18n.reason(stop.reason) }}
+                    @if (stop.confirmedCode) {
+                      <span class="tag">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                        {{ t('confirmed') }}
+                      </span>
+                    }
+                  </span>
+                  <span class="when">{{ describe(stop) }}</span>
+                </div>
+                <button type="button" class="change" (click)="open(stop)" [attr.aria-label]="t('change') + ': ' + stop.machineCode">
+                  {{ t('change') }}
+                </button>
+              </li>
+            }
+          </ul>
+          @if (hasMore()) {
+            <button type="button" class="more" (click)="showMore()">{{ t('showMore') }}</button>
+          }
+        }
+      </section>
+    } @else if (!offline()) {
+      <p class="muted">{{ t('loading') }}</p>
+    }
+  }
+</div>
+
+<dialog #sheet class="sheet" aria-labelledby="sheet-heading" (close)="closeSheet()">
+  @if (choosing(); as stop) {
+    <h2 id="sheet-heading">{{ t('whyStopped', { machine: stop.machineCode }) }}</h2>
+    <p class="muted">{{ describe(stop) }}</p>
+    <div class="choices">
+      @for (code of reasons; track code) {
+        <button
+          type="button"
+          [class.current]="code === stop.reason"
+          [attr.aria-pressed]="stop.confirmedCode === code"
+          [disabled]="saving()"
+          (click)="confirm(stop, code)"
+        >
+          <span>{{ i18n.reason(code) }}</span>
+          @if (code === stop.reportedCode) {
+            <small>{{ t('machineSays') }}</small>
+          }
+        </button>
+      }
+    </div>
+    <button type="button" class="cancel" (click)="closeSheet()">{{ t('cancel') }}</button>
+  }
+</dialog>
+
+<div class="toast-region" role="status" aria-live="polite">
+  @if (toast(); as message) {
+    <p class="toast" [class.failed]="message.failed">{{ message.text }}</p>
+  }
+</div>

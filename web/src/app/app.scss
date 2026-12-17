@@ -48,6 +48,8 @@
 nav {
   display: flex;
   gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
 
   a {
     padding: 6px 12px;
@@ -55,6 +57,7 @@ nav {
     color: var(--muted);
     font-size: 14px;
     text-decoration: none;
+    white-space: nowrap;
 
     &:hover {
       color: var(--text);
@@ -89,5 +92,16 @@ main:focus {
 
   &:focus {
     top: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .topbar {
+    gap: 12px;
+    padding: 0 12px;
+  }
+
+  .brand span {
+    display: none;
   }
 }
