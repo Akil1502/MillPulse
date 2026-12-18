@@ -200,11 +200,16 @@ public sealed class LiveFloorState(ShiftCalendar shifts, TimeProvider time, Live
             Math.Round(shiftYarnKg, 1));
     }
 
+    /// <summary>
+    /// Whether a machine has changed enough since it was last sent to send it again. Speed has the widest margin,
+    /// 2.5% of rated: the controllers' readings wander about 1% either way, and at 1% that jitter alone made up most
+    /// of every update (see docs/load-testing.md).
+    /// </summary>
     internal static bool IsSignificant(MachineSnapshot before, MachineSnapshot after, MachineInfo machine) =>
         before.State != after.State
         || before.StopCode != after.StopCode
         || Math.Abs(after.Efficiency - before.Efficiency) >= 0.005
-        || Math.Abs(after.Speed - before.Speed) >= machine.RatedSpeed * 0.01
+        || Math.Abs(after.Speed - before.Speed) >= machine.RatedSpeed * 0.025
         || Math.Abs(after.TemperatureC - before.TemperatureC) >= 0.5
         || Math.Abs(after.BreaksPerHour - before.BreaksPerHour) >= Math.Max(1, before.BreaksPerHour * 0.05);
 

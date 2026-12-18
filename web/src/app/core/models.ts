@@ -75,6 +75,8 @@ export interface FloorUpdate {
   totals: FloorTotals;
   /** Open alerts: sent with the snapshot only; afterwards they arrive with AlertsChanged. */
   alerts?: Alert[];
+  /** The API instance this browser is connected to: sent with the snapshot only. */
+  servedBy?: string;
 }
 
 export interface ScenarioResult {

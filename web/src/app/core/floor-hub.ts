@@ -1,5 +1,5 @@
 import { Injectable, signal } from '@angular/core';
-import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
+import { HttpTransportType, HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
 import { Alert, FloorUpdate } from './models';
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
@@ -28,7 +28,9 @@ export class FloorHub {
   async connect(handlers: FloorHubHandlers, url = '/hubs/floor'): Promise<void> {
     this.stopped = false;
     const connection = new HubConnectionBuilder()
-      .withUrl(url)
+      // WebSockets straight away, without the negotiate request: behind a load balancer without sticky sessions,
+      // negotiating with one API instance and then connecting to another would fail.
+      .withUrl(url, { skipNegotiation: true, transport: HttpTransportType.WebSockets })
       .withAutomaticReconnect({ nextRetryDelayInMilliseconds: (ctx) => backoff(ctx.previousRetryCount) })
       .configureLogging(LogLevel.Warning)
       .build();

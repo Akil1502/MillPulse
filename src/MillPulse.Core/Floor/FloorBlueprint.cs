@@ -21,9 +21,22 @@ public static class FloorBlueprint
         new("AC", "Winding", MachineKind.Autoconer, 40, 8),
     ];
 
+    /// <summary>
+    /// The same mill with every section <paramref name="scale"/> times as long, for load testing: 10 gives 2,100
+    /// machines. Scale 1 is the normal floor.
+    /// </summary>
+    public static IReadOnlyList<SectionBlueprint> Scaled(int scale)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(scale, 1);
+        return scale == 1 ? Sections : Sections.Select(s => s with { MachineCount = s.MachineCount * scale }).ToList();
+    }
+
     public static IEnumerable<MachineBlueprint> MachinesOf(SectionBlueprint section) =>
         Enumerable.Range(1, section.MachineCount)
-            .Select(n => new MachineBlueprint(MachineCode(section.Code, n), section.Code, section.Kind, n));
+            .Select(n => new MachineBlueprint(
+                MachineCode(section.Code, n, section.MachineCount), section.Code, section.Kind, n));
 
-    public static string MachineCode(string sectionCode, int position) => $"{sectionCode}-{position:00}";
+    /// <summary>"RA-07"; three digits ("RA-007") in a section of 100 machines or more.</summary>
+    public static string MachineCode(string sectionCode, int position, int machinesInSection = 99) =>
+        machinesInSection >= 100 ? $"{sectionCode}-{position:000}" : $"{sectionCode}-{position:00}";
 }

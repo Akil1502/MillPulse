@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Data;
+using MillPulse.Api.Scaling;
 using MillPulse.Core.Alerts;
 using MillPulse.Core.Live;
 
@@ -19,8 +20,8 @@ public sealed class AlertOptions
     public TimeSpan AutoEscalateAfter { get; init; } = TimeSpan.FromMinutes(10);
 
     /// <summary>
-    /// After a restart the rules have no history yet, so for this long alerts are raised but not resolved: an alert
-    /// left open by the previous run is not closed just because its condition has not been seen again yet.
+    /// After a restart or a change of leader the rules have no history yet, so for this long alerts are raised but
+    /// not resolved: an alert left open before is not closed just because its condition has not been seen again yet.
     /// </summary>
     public TimeSpan WarmUp { get; init; } = TimeSpan.FromSeconds(90);
 }
@@ -39,6 +40,7 @@ public sealed partial class AlertService(
     AlertEngine engine,
     LiveFloorState floor,
     AlertFeed feed,
+    Leadership leadership,
     IServiceScopeFactory scopes,
     TimeProvider time,
     IOptions<AlertOptions> options,
@@ -48,20 +50,25 @@ public sealed partial class AlertService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var startedAt = time.GetUtcNow();
         await using (var scope = scopes.CreateAsyncScope())
         {
-            await feed.RefreshAsync(scope.ServiceProvider.GetRequiredService<MillDbContext>(), stoppingToken);
+            await feed.RefreshLocalAsync(scope.ServiceProvider.GetRequiredService<MillDbContext>(), stoppingToken);
         }
 
         using var timer = new PeriodicTimer(options.Value.Interval, time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            // Every instance observes the floor, but only the leader raises and resolves alerts.
+            if (!leadership.IsLeader || leadership.Since is not { } leaderSince)
+            {
+                continue;
+            }
+
             try
             {
                 var now = time.GetUtcNow();
                 var conditions = engine.Evaluate(floor.Snapshot(), now);
-                var changes = await ApplyAsync(conditions, now, canResolve: now - startedAt >= options.Value.WarmUp, stoppingToken);
+                var changes = await ApplyAsync(conditions, now, canResolve: now - leaderSince >= options.Value.WarmUp, stoppingToken);
                 if (changes.Raised + changes.Resolved + changes.Escalated > 0)
                 {
                     LogChanges(changes.Raised, changes.Resolved, changes.Escalated);

@@ -48,11 +48,18 @@ Each phase ends with something that works end to end and can be shown.
 - Response compression for the API: a shift's replay goes from 1.2 MB to about 60 KB.
 - Decision record: [0006](adr/0006-replay-from-rollups-in-the-browser.md).
 
-## Phase 5: Scale and resilience
+## Phase 5: Scale and resilience (done)
 
-- Redis backplane so several API instances can serve SignalR clients.
-- k6 load tests: 2,000 machines and 500 dashboards; publish the results.
-- Failure drills: broker restart, database pause, slow consumers.
+- Several API instances: each serves its own browsers from its own live view, and one leader, chosen with a
+  PostgreSQL advisory lock, stores data and runs the jobs. A Redis-compatible cache (Garnet) carries change
+  notifications between instances, rather than being a SignalR backplane. Two instances by default under Aspire.
+- Idempotent writes: one row per machine per second, so a reading written twice is stored once. A new leader
+  re-writes the last 15 seconds.
+- Load tests at 2,100 machines with 500 and 1,000 dashboards, with a .NET load tool in place of k6, which has
+  no SignalR client. Results and findings in [load-testing.md](load-testing.md).
+- Failure drills: broker restart, database outage, leader killed, cache down, frozen dashboards. Each one
+  either passed or led to a fix.
+- Decision record: [0007](adr/0007-scaling-out-the-api.md).
 
 ## Phase 6: Users and roles
 

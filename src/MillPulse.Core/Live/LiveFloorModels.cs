@@ -52,6 +52,10 @@ public sealed class LiveFloorOptions
     /// <summary>Averaging window for breaks per hour, which are rare events and need a longer window.</summary>
     public TimeSpan BreaksWindow { get; init; } = TimeSpan.FromMinutes(10);
 
-    /// <summary>Every machine is re-sent at least this often, even if nothing significant changed.</summary>
-    public TimeSpan Heartbeat { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// Every machine is re-sent at least this often, even if nothing significant changed. Changes are measured
+    /// against what was last sent, so small drifts add up and are sent anyway; this only bounds how stale a value
+    /// just under a threshold can get. At 5 seconds it re-sent every machine of a 2,100-machine floor every 5 s.
+    /// </summary>
+    public TimeSpan Heartbeat { get; init; } = TimeSpan.FromSeconds(60);
 }

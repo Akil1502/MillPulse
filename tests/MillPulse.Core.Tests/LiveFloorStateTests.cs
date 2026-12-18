@@ -104,12 +104,27 @@ public sealed class LiveFloorStateTests
     [Fact]
     public void Collect_changes_resends_unchanged_machines_as_a_heartbeat()
     {
-        Run(Ring1, TimeSpan.FromSeconds(3));
-        _floor.CollectChanges();
+        // A steady machine, with a breaks average so slow it cannot drift past its threshold during the test.
+        var floor = new LiveFloorState(
+            new ShiftCalendar(TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata")), _time,
+            new LiveFloorOptions { Heartbeat = TimeSpan.FromSeconds(5), BreaksWindow = TimeSpan.FromDays(1) });
+        floor.Load([Ring1]);
+        void Feed(int seconds)
+        {
+            for (var i = 0; i < seconds; i++)
+            {
+                _time.Advance(TimeSpan.FromSeconds(1));
+                floor.Apply(Reading(Ring1));
+            }
+        }
 
-        Run(Ring1, TimeSpan.FromSeconds(6));
+        Feed(3);
+        floor.CollectChanges();
+        Feed(3);
+        Assert.DoesNotContain(floor.CollectChanges(), m => m.Id == Ring1.Id);
 
-        Assert.Contains(_floor.CollectChanges(), m => m.Id == Ring1.Id);
+        Feed(3);
+        Assert.Contains(floor.CollectChanges(), m => m.Id == Ring1.Id);
     }
 
     [Fact]
@@ -163,5 +178,17 @@ public sealed class LiveFloorStateTests
         var totals = _floor.Totals();
         Assert.Equal("B", totals.ShiftName);
         Assert.True(totals.ShiftYarnKg < 1);
+    }
+
+    [Theory]
+    [InlineData(0.010, false)]
+    [InlineData(0.024, false)]
+    [InlineData(0.025, true)]
+    public void Speed_jitter_within_two_and_a_half_percent_of_rated_is_not_sent(double change, bool significant)
+    {
+        var before = new MachineSnapshot(1, MachineState.Running, StopCode.None, DateTimeOffset.UnixEpoch, Ring1.RatedSpeed * 0.95, 0.95, 45, 44, 55);
+        var after = before with { Speed = before.Speed + Ring1.RatedSpeed * change };
+
+        Assert.Equal(significant, LiveFloorState.IsSignificant(before, after, Ring1));
     }
 }

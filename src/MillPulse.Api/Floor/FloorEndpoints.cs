@@ -18,8 +18,8 @@ public static class FloorEndpoints
             .WithName("GetFloorLayout")
             .WithSummary("The floor layout: sections in process order and their machines, with ratings.");
 
-        group.MapGet("/floor/live", (LiveFloorState floor, AlertFeed alerts) =>
-                new FloorSnapshotDto(floor.Snapshot(), floor.Totals(), alerts.Open))
+        group.MapGet("/floor/live", (LiveFloorState floor, AlertFeed alerts, Scaling.InstanceInfo instance) =>
+                new FloorSnapshotDto(floor.Snapshot(), floor.Totals(), alerts.Open, instance.Name))
             .WithName("GetLiveFloor")
             .WithSummary("Every machine's current state and the plant totals. Browsers use the SignalR hub instead.");
 

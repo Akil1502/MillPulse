@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Downtime;
+using MillPulse.Api.Scaling;
 using MillPulse.Core.Alerts;
 using MillPulse.Core.Downtime;
 using MillPulse.Core.Live;
@@ -23,6 +24,7 @@ public sealed partial class MqttBridge(
     StopTracker stops,
     DowntimeRecorder downtime,
     AlertEngine alerts,
+    Leadership leadership,
     ILogger<MqttBridge> logger) : BackgroundService, ISimulatorCommandSender, IHealthCheck
 {
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(2);
@@ -127,13 +129,29 @@ public sealed partial class MqttBridge(
         }
         else
         {
+            // Every instance keeps its own live view and stop history, so any of them can serve browsers and take
+            // over as leader; only the leader stores readings and stop events.
+            var leader = leadership.IsLeader;
             foreach (var transition in stops.Observe(message))
             {
-                downtime.Post(transition);
                 alerts.ObserveStop(transition);
+                if (leader)
+                {
+                    downtime.Post(transition);
+                }
             }
 
-            pipeline.Enqueue(message);
+            // Stored by the leader, and kept by an instance unsure whether it still leads (see LeaderElection). Every
+            // instance remembers the last seconds, to re-write them if it takes over.
+            pipeline.Remember(message);
+            if (leadership.MayStore)
+            {
+                pipeline.Enqueue(message);
+            }
+            else
+            {
+                pipeline.RecordNotStored();
+            }
         }
 
         return Task.CompletedTask;
