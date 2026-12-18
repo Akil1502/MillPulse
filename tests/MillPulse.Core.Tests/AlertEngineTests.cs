@@ -97,8 +97,9 @@ public sealed class AlertEngineTests
 
         Assert.Single(At(30, Temperature(7, Ring.RunningTemperatureC + 8)));
         Assert.Single(At(40, Temperature(7, Ring.RunningTemperatureC + 3)));
-        Assert.Single(At(55, Temperature(7, Ring.RunningTemperatureC + 3)));
-        Assert.Empty(At(60, Temperature(7, Ring.RunningTemperatureC + 3)));
+        Assert.Equal("Motor back to 43.0 °C, within normal.", Assert.Single(At(50, Temperature(7, Ring.RunningTemperatureC - 2))).Message);
+        Assert.Single(At(55, Temperature(7, Ring.RunningTemperatureC - 2)));
+        Assert.Empty(At(60, Temperature(7, Ring.RunningTemperatureC - 2)));
     }
 
     [Theory]

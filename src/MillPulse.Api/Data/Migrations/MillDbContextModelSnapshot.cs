@@ -251,6 +251,14 @@ namespace MillPulse.Api.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("breaks");
 
+                    b.Property<float?>("HumidityPct")
+                        .HasColumnType("real")
+                        .HasColumnName("humidity_pct");
+
+                    b.Property<float?>("MaxTemperatureC")
+                        .HasColumnType("real")
+                        .HasColumnName("max_temperature_c");
+
                     b.Property<double>("OutputKg")
                         .HasColumnType("double precision")
                         .HasColumnName("output_kg");

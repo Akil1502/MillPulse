@@ -29,6 +29,10 @@
           }
         </select>
       </label>
+      @if (data(); as report) {
+        <a class="button" routerLink="/compare" [queryParams]="{ b: report.date + '.' + report.shift }">Compare</a>
+        <a class="button" routerLink="/replay" [queryParams]="{ date: report.date, shift: report.shift }">Replay</a>
+      }
       @if (excelUrl(); as url) {
         <a class="button" [href]="url" download>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" /></svg>

@@ -49,7 +49,7 @@ public sealed partial class RollupJob(
     private const string MinutesSql = """
         INSERT INTO machine_minutes AS m
             (bucket, machine_id, reported_seconds, run_seconds, planned_stop_seconds, breakdown_seconds,
-             output_kg, waste_kg, breaks)
+             output_kg, waste_kg, breaks, max_temperature_c, humidity_pct)
         SELECT date_bin('1 minute', ts, TIMESTAMPTZ '2000-01-01 00:00:00+00'),
                machine_id,
                count(*),
@@ -58,7 +58,9 @@ public sealed partial class RollupJob(
                count(*) FILTER (WHERE state = $5),
                sum(output_kg),
                sum(waste_kg),
-               sum(breaks)
+               sum(breaks),
+               max(temperature_c),
+               avg(humidity_pct)
         FROM telemetry
         WHERE ts >= $1 AND ts < $2
         GROUP BY 1, 2
@@ -69,7 +71,9 @@ public sealed partial class RollupJob(
             breakdown_seconds = excluded.breakdown_seconds,
             output_kg = excluded.output_kg,
             waste_kg = excluded.waste_kg,
-            breaks = excluded.breaks
+            breaks = excluded.breaks,
+            max_temperature_c = excluded.max_temperature_c,
+            humidity_pct = excluded.humidity_pct
         """;
 
     private const string ShiftSql = """

@@ -20,6 +20,12 @@ public sealed class MachineMinute
     public double OutputKg { get; set; }
     public double WasteKg { get; set; }
     public int Breaks { get; set; }
+
+    /// <summary>The hottest motor reading in the minute; empty for minutes rolled up before it was kept.</summary>
+    public float? MaxTemperatureC { get; set; }
+
+    /// <summary>The average room humidity the machine reported in the minute.</summary>
+    public float? HumidityPct { get; set; }
 }
 
 /// <summary>One machine's counters for one shift. Kept indefinitely: this is what shift reports read.</summary>

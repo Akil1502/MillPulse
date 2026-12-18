@@ -12,7 +12,7 @@ import { FloorTotals } from '../core/models';
         <dt>Plant efficiency</dt>
         <dd>
           <span class="value" [class.warn]="efficiencyLow()">{{ efficiency() }}</span>
-          <span class="note">2-minute average</span>
+          <span class="note">{{ efficiencyNote() }}</span>
         </dd>
       </div>
       <div class="kpi">
@@ -119,6 +119,8 @@ import { FloorTotals } from '../core/models';
 })
 export class KpiStrip {
   readonly totals = input<FloorTotals | null>(null);
+  /** How the efficiency is averaged: over two minutes live, per minute in a replay. */
+  readonly efficiencyNote = input('2-minute average');
   readonly machineCount = input(0);
 
   protected readonly efficiency = computed(() => {

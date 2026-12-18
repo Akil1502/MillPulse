@@ -1,6 +1,8 @@
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Data;
@@ -8,6 +10,7 @@ using MillPulse.Api.Downtime;
 using MillPulse.Api.Floor;
 using MillPulse.Api.Maintenance;
 using MillPulse.Api.Plant;
+using MillPulse.Api.Replay;
 using MillPulse.Api.Reporting;
 using MillPulse.Api.Scenarios;
 using MillPulse.Api.Telemetry;
@@ -54,6 +57,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<DowntimeRecorder>(
 // Reporting: raw telemetry rolled up into minute and shift counters.
 builder.Services.AddSingleton<RollupJob>();
 builder.Services.AddScoped<ShiftReportService>();
+builder.Services.AddScoped<ReplayService>();
 if (builder.Configuration.GetValue($"{RollupOptions.Section}:{nameof(RollupOptions.Enabled)}", true))
 {
     builder.Services.AddHostedService<RollupService>();
@@ -87,6 +91,16 @@ builder.Services.AddSignalR()
 builder.Services.AddHostedService<FloorBroadcaster>();
 
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(enumsAsCamelCaseStrings));
+// A shift's replay is about a megabyte of JSON arrays that compress twentyfold. The API returns no secrets (no
+// tokens or session data in response bodies), so compressing over HTTPS exposes nothing; revisit with sign-in.
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 builder.Services.AddOpenApi();
 builder.Services.AddValidation();
 builder.Services.AddProblemDetails();
@@ -105,6 +119,7 @@ var app = builder.Build();
 
 await app.InitializeDatabaseAsync();
 
+app.UseResponseCompression();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRateLimiter();
@@ -123,6 +138,7 @@ app.MapDowntimeEndpoints();
 app.MapAlertEndpoints();
 app.MapWorkOrderEndpoints();
 app.MapReliabilityEndpoints();
+app.MapReplayEndpoints();
 app.MapHub<FloorHub>(FloorHub.Path);
 
 app.Run();
