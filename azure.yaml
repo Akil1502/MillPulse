@@ -1,0 +1,8 @@
+# Azure Developer CLI. `azd up` creates the public demo in your Azure subscription from infra/: Azure Container Apps
+# running the images CI published to GitHub's container registry, and a managed PostgreSQL. Nothing is built here.
+# `azd down` deletes it all. See the README's "Deploy it" section.
+name: millpulse
+infra:
+  provider: bicep
+  path: infra
+  module: main

@@ -1,5 +1,7 @@
 # MillPulse
 
+[![CI](https://github.com/Akil1502/MillPulse/actions/workflows/ci.yml/badge.svg)](https://github.com/Akil1502/MillPulse/actions/workflows/ci.yml)
+
 **A live digital twin of a spinning mill floor.** 210 simulated machines, from the blow room to the
 winding section, stream telemetry over MQTT once a second. A .NET 10 service stores every reading in
 PostgreSQL and pushes the state of the floor to an Angular dashboard over SignalR, so a stopped machine
@@ -9,9 +11,11 @@ or English. Alert rules watch for trouble on the way, such as a motor heating up
 breaks climbing, and turn it into maintenance work orders. Any shift of the last two weeks can be replayed
 on the same floor map, or compared with another. It runs as several API instances and has been load-tested at
 ten times the demo floor, with failure drills. People sign in with a role (operator, maintenance, supervisor or
-manager) that decides what they may do, and an audit log records who did what.
+manager) that decides what they may do, and an audit log records who did what. Every change is tested end to
+end in a real browser against its container images, which run anywhere with `docker compose up` and on Azure
+Container Apps.
 
-![The live floor during a power cut in Ring Spinning A](docs/images/live-floor.png)
+![Signing in as the demo supervisor, the live floor, one ring frame's details, then a power cut that stops all 60 frames of Ring Spinning A](docs/images/millpulse-demo.gif)
 
 > Cut the power to a section from the dashboard and watch 60 ring frames go down, the plant's
 > efficiency drop, and the machines come back one by one as they would on a real floor.
@@ -32,9 +36,10 @@ manager) that decides what they may do, and an audit log records who did what.
 | **Realistic simulation** | Each machine has its own wear, hazard-based random stops, ramp-up after a restart and motor temperature that warms and cools. End breaks and waste rise when the room humidity drifts. A faulty motor heats up for minutes before it trips, and stays down until its work order is done. Seeded, so a run can be repeated exactly. |
 | **Scale-out, load-tested** | Several API instances, each serving its own browsers. One leader, chosen with a PostgreSQL advisory lock, stores the data, and writes are idempotent. At 2,100 machines and 1,000 dashboards on two instances, every update arrived, with p99 at 64 ms. Killing the leader or stopping the database for 30 s lost no reading and stored none twice. [Results and findings](docs/load-testing.md). |
 | **Cloud-native .NET** | .NET Aspire runs the whole system with one command, two API instances behind a load-balancing proxy included, with OpenTelemetry traces, metrics and logs, health checks and service discovery. |
+| **Delivery** | GitHub Actions runs every test on each change, then starts the container images and runs Playwright end-to-end tests against them in a real browser; only images that passed are published. The .NET SDK builds the images on chiseled Ubuntu bases, with no Dockerfiles. `azd up` puts the public demo on Azure Container Apps as one app that sleeps when nobody is looking. The page carries a strict content security policy, the cookie is `Secure` behind the TLS proxy, and demo visitors cannot change accounts or post text others would see. |
 | **Modern Angular** | Angular 22, standalone components, signals, `httpResource`, zoneless change detection, `OnPush` everywhere. Unchanged machines keep the same object, so only the tiles that changed re-render. 87 kB initial download; each page loads on demand. |
 | **Accessible UI** | Every tile is a button with a spoken label ("RA-07: breakdown, power failure"), states have patterns as well as colours, keyboard support, reduced-motion support. |
-| **Tested** | 323 tests: simulator, OEE, alert rules and live-state logic, and API integration tests against a real PostgreSQL and a real SignalR connection, including leader election and failover. Angular unit tests run with Vitest. Load tests and failure drills come on top. |
+| **Tested** | 350 tests: simulator, OEE, alert rules and live-state logic, and API integration tests against a real PostgreSQL and a real SignalR connection, including leader election and failover. Angular unit tests run with Vitest, and end-to-end tests with Playwright against the container images. Load tests and failure drills come on top. |
 
 ## Shift reports and stop reasons
 
@@ -68,7 +73,7 @@ a minute.
 ![The audit log: who signed in, confirmed stop reasons, ran scenarios and created accounts](docs/images/audit-log.png)
 
 Every action goes into an audit log, written in the same transaction as the change itself. The design, and
-what is still to do (password changes, trusting forwarded headers behind a proxy), is in
+what is still to do (users changing their own password), is in
 [decision record 8](docs/adr/0008-sign-in-roles-and-audit.md).
 
 ## Alerts and maintenance
@@ -166,7 +171,16 @@ The reasons behind the main choices are written up as decision records in [docs/
 
 ## Run it
 
-You need the [.NET 10 SDK](https://dot.net) and [Node.js](https://nodejs.org) 22 or later.
+**With Docker or Podman**, nothing else to install:
+
+```powershell
+docker compose up
+```
+
+Then open http://localhost:8080 and pick a demo account. These are the images CI built, tested end to end and
+published from `main`: PostgreSQL, the broker, the API (which serves the web app) and the simulator.
+
+**From source**, you need the [.NET 10 SDK](https://dot.net) and [Node.js](https://nodejs.org) 22 or later.
 No Docker and no database install: PostgreSQL 18 runs from an npm package in `tools/devdb`.
 
 ```powershell
@@ -221,14 +235,47 @@ dotnet test
 npm test --prefix web
 ```
 
-The load tests and failure drills are in [docs/load-testing.md](docs/load-testing.md), with the script that
-runs them.
+The end-to-end tests drive a running MillPulse in a browser: by default the one `docker compose up` starts.
+They sign in more often than the default limit of ten a minute allows, so raise it first:
+
+```powershell
+$env:MILLPULSE_SIGN_INS_PER_MINUTE = 1000; docker compose up --detach
+cd e2e; npm ci; npx playwright install chromium
+npx playwright test                   # BASE_URL for another address, PLAYWRIGHT_CHANNEL=msedge for Edge
+```
+
+[CI](.github/workflows/ci.yml) runs all of it on every push and pull request, the end-to-end tests against
+images it has just built. The load tests and failure drills are in [docs/load-testing.md](docs/load-testing.md),
+with the script that runs them.
 
 | Suite | What it covers |
 |---|---|
 | `tests/MillPulse.Core.Tests` | Floor layout, simulator behaviour and repeatability, waste, power cuts, motor faults and repairs, humidity drifts, efficiency and break-rate maths, OEE time model, stop tracking, which stops need a reason, alert rules (hold times, hysteresis, severity), MTBF and MTTR, change detection and stale machines, reconciling stored stops after a change of leader, the scaled-up floor, shift boundaries, which role has which permission. |
 | `tests/MillPulse.Api.Tests` | REST endpoints, validation and problem details, rate limiting, SignalR snapshot and live push, bulk `COPY` and partition maintenance, minute and shift rollups (and rolling up again), shift report and Excel export, stop events and confirming reasons, alerts from raising to resolving, auto-escalation, work orders and the repair they send, reliability figures, the replay of a shift (minutes, stops, alerts), leader election and failover (including a cut-off leader), idempotent writes, change notifications, diagnostics, and broadcasts that do not wait on frozen browsers. Also sign-in with real cookies, lockout, identical refusals, a session working on another instance, what each role may and may not do, account changes ending sessions, the gateway key, and that no endpoint is open by mistake. All against real PostgreSQL. |
-| `web` (Vitest) | Store logic (snapshots, deltas, stale deltas, selection, alerts), API error messages, formatting in the plant's time zone, tile labels, the alert feed and its actions, the shift report, the maintenance page, the replay engine (states to the second, offline minutes, rolling figures, alerts as they stood) and player, the shift comparison, the operator page in English and Tamil, sign-in (redirects, safe return addresses, demo accounts, Tamil), the users and audit pages, actions hidden by role, and a check that every English text has a Tamil one. |
+| `web` (Vitest) | Store logic (snapshots, deltas, stale deltas, selection, alerts), API error messages, formatting in the plant's time zone, tile labels, the alert feed and its actions, the shift report, the maintenance page, the replay engine (states to the second, offline minutes, rolling figures, alerts as they stood) and player, the shift comparison, the operator page in English and Tamil, sign-in (redirects, safe return addresses, demo accounts, Tamil), the users and audit pages, actions hidden by role or on the public demo, and a check that every English text has a Tamil one. |
+| `e2e` (Playwright) | The running system in a real browser: signing in and being sent back to the page asked for, a refused password, signing out, the live floor filling up from the simulator through MQTT and SignalR with the content security policy on, what an operator does not see, a work order raised by a supervisor and done by a fitter in two browsers and both steps in the audit log, the operator page on a phone in Tamil, and the security headers. |
+
+## Deploy it
+
+The public demo runs on Azure Container Apps, described in `infra/` (Bicep) for the
+[Azure Developer CLI](https://aka.ms/azd). With an Azure subscription:
+
+```powershell
+winget install microsoft.azd
+azd auth login
+azd up                                # asks for an environment name, a subscription and a region
+```
+
+`azd up` creates a resource group with:
+
+- one container app with three containers: the API (with the web app), the broker and the simulator;
+- a managed PostgreSQL 18 (Burstable B1ms);
+- a Log Analytics workspace, capped at 0.1 GB a day.
+
+The app sleeps five minutes after the last visitor, so the containers cost nothing while nobody is looking. The
+database costs about $22 a month in Central India. The demo runs the images CI published; pin one with
+`azd env set MILLPULSE_IMAGE_TAG sha-<commit>`. `azd down --purge` deletes everything. The design and its costs
+are in [decision record 9](docs/adr/0009-delivery-ci-images-and-a-demo-that-sleeps.md).
 
 ## Project layout
 
@@ -242,18 +289,22 @@ src/
   MillPulse.Simulator        Machine simulator
   MillPulse.Api              Ingestion, storage, REST, SignalR
 web/                         Angular dashboard
+e2e/                         Playwright end-to-end tests
 tools/devdb/                 Local PostgreSQL without Docker
 tools/MillPulse.LoadTest/    Load generator: hundreds of dashboards on the SignalR hub
 scripts/                     Developer setup and the load-test runner
+infra/                       Azure resources (Bicep) for azd; azure.yaml points to them
+compose.yaml                 The whole system from its container images
+.github/workflows/           CI
 docs/                        Plan, decision records and screenshots
 ```
 
 ## Roadmap
 
-The live floor was phase 1; OEE, shift reports and operator stop reasons were phase 2; alerts and
-maintenance were phase 3; replay and comparison were phase 4; scale-out, load tests and failure drills were
-phase 5; sign-in, roles and the audit log were phase 6. Next: CI, container images and a public demo. See
-[docs/PLAN.md](docs/PLAN.md).
+All seven phases of the plan are done. The live floor was phase 1; OEE, shift reports and operator stop reasons
+were phase 2; alerts and maintenance were phase 3; replay and comparison were phase 4; scale-out, load tests and
+failure drills were phase 5; sign-in, roles and the audit log were phase 6; CI, container images and the public
+demo were phase 7. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Note
 

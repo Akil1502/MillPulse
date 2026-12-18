@@ -55,6 +55,16 @@ describe('UsersPage', () => {
     expect(row('Anitha').querySelector('.actions button')?.textContent?.trim()).toBe('Reactivate');
   });
 
+  it('on the public demo, shows the accounts but offers no changes', async () => {
+    TestBed.inject(AuthService).me.set(me('manager', { publicDemo: true }));
+    await settle();
+
+    expect(page.querySelector('.note')?.textContent).toContain('public demo');
+    expect(row('Ravi').querySelector('select, .actions button')).toBeNull();
+    expect(row('Anitha').querySelector('.actions button')).toBeNull();
+    expect(page.querySelector('#new-name')).toBeNull();
+  });
+
   it('changes a role', async () => {
     const select = row('Ravi').querySelector<HTMLSelectElement>('select')!;
     select.value = 'maintenance';

@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Local PostgreSQL data directory created by tools/devdb
 .data/
+
+# Azure Developer CLI: environment settings, including generated secrets
+.azure/

@@ -7,4 +7,13 @@
   <ItemGroup>
     <ProjectReference Include="..\MillPulse.ServiceDefaults\MillPulse.ServiceDefaults.csproj" />
   </ItemGroup>
+  <!-- Container image: dotnet publish -t:PublishContainer (shared settings in Directory.Build.props). -->
+  <PropertyGroup>
+    <ContainerRepository>millpulse-broker</ContainerRepository>
+  </PropertyGroup>
+  <ItemGroup>
+    <ContainerPort Include="1883" Type="tcp" />
+    <!-- In a container, accept the other containers; a developer machine keeps the loopback default. -->
+    <ContainerEnvironmentVariable Include="Mqtt__BindAddress" Value="0.0.0.0" />
+  </ItemGroup>
 </Project>

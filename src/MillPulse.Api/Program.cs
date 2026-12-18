@@ -5,6 +5,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,7 @@ using MillPulse.Api.Scaling;
 using MillPulse.Api.Scenarios;
 using MillPulse.Api.Telemetry;
 using MillPulse.Api.Users;
+using MillPulse.Api.Web;
 using MillPulse.Core.Alerts;
 using MillPulse.Core.Downtime;
 using MillPulse.Core.Live;
@@ -191,6 +193,21 @@ builder.Services.AddResponseCompression(options =>
 });
 builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
+// Behind a proxy that ends TLS (Azure Container Apps' ingress), trust its X-Forwarded-For and X-Forwarded-Proto
+// headers, so the cookie gets its Secure flag and rate limits see each visitor's own address. Off by default: an app
+// that can be reached directly would believe whatever a client wrote in those headers.
+var trustProxy = builder.Configuration.GetValue("Proxy:TrustForwardedHeaders", false);
+if (trustProxy)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        // The proxy's address is not fixed, and only the proxy can reach the app.
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
+}
+
 builder.Services.AddOpenApi();
 builder.Services.AddValidation();
 builder.Services.AddProblemDetails();
@@ -214,10 +231,24 @@ var app = builder.Build();
 
 await app.InitializeDatabaseAsync();
 
+if (trustProxy)
+{
+    app.UseForwardedHeaders();
+}
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
 app.UseInstanceHeader();
+app.UseSecurityHeaders();
 app.UseResponseCompression();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+// The built Angular app, when it is there (a published API): before authentication, because the page and its
+// scripts are the same for everyone; the API behind them checks who is asking.
+var webApp = app.UseWebApp();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -242,6 +273,10 @@ app.MapAuthEndpoints();
 app.MapUserEndpoints();
 app.MapAuditEndpoints();
 app.MapHub<FloorHub>(FloorHub.Path);
+if (webApp)
+{
+    app.MapWebAppFallback();
+}
 
 app.Run();
 

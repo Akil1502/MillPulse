@@ -26,4 +26,30 @@
     <ProjectReference Include="..\MillPulse.Core\MillPulse.Core.csproj" />
     <ProjectReference Include="..\MillPulse.ServiceDefaults\MillPulse.ServiceDefaults.csproj" />
   </ItemGroup>
+
+  <!-- Container image: dotnet publish -t:PublishContainer (shared settings in Directory.Build.props). Listens on 8080. -->
+  <PropertyGroup>
+    <ContainerRepository>millpulse-api</ContainerRepository>
+  </PropertyGroup>
+
+  <!--
+    A published API carries the built Angular app in wwwroot and serves it (Web/WebApp.cs), so the page, the API and
+    the hub share one origin. Turn off with -p:PublishWebApp=false.
+  -->
+  <PropertyGroup>
+    <WebAppDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..\..\web'))</WebAppDirectory>
+    <PublishWebApp Condition="'$(PublishWebApp)' == ''">true</PublishWebApp>
+  </PropertyGroup>
+  <Target Name="PublishWebApp" AfterTargets="ComputeFilesToPublish" Condition="'$(PublishWebApp)' == 'true'">
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(WebAppDirectory)" Condition="!Exists('$(WebAppDirectory)node_modules')" />
+    <Exec Command="npm run build" WorkingDirectory="$(WebAppDirectory)" />
+    <ItemGroup>
+      <WebAppFile Include="$(WebAppDirectory)dist\millpulse-web\browser\**" />
+      <ResolvedFileToPublish Include="@(WebAppFile->'%(FullPath)')" Exclude="@(ResolvedFileToPublish)">
+        <RelativePath>wwwroot\%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

@@ -2,6 +2,9 @@
   <header>
     <h1>Users</h1>
     <p class="sub">Accounts are created here; there is no sign-up. People who leave are deactivated, never deleted, so the audit log keeps their names.</p>
+    @if (readOnly()) {
+      <p class="note" role="note">This is the public demo, where anyone can sign in as a demo account, so accounts can be seen here but not changed.</p>
+    }
   </header>
 
   @if (loadError(); as message) {
@@ -38,7 +41,7 @@
               </th>
               <td class="mono">{{ user.userName }}</td>
               <td>
-                @if (user.isDemo || isSelf(user) || !user.isActive) {
+                @if (readOnly() || user.isDemo || isSelf(user) || !user.isActive) {
                   {{ roleLabels[user.role] }}
                 } @else {
                   <label>
@@ -53,7 +56,7 @@
               </td>
               <td [title]="user.lastSignInAt ? (user.lastSignInAt | date: 'medium') : ''">{{ lastSeen(user) }}</td>
               <td class="actions">
-                @if (!user.isDemo && !isSelf(user)) {
+                @if (!readOnly() && !user.isDemo && !isSelf(user)) {
                   <button type="button" [disabled]="busyId() === user.id" (click)="setActive(user, !user.isActive)">
                     {{ user.isActive ? 'Deactivate' : 'Reactivate' }}
                   </button>
@@ -70,6 +73,7 @@
     <p class="hint">Changing someone's role or deactivating them ends their session within a minute.</p>
   </section>
 
+  @if (!readOnly()) {
   <section class="card" aria-labelledby="new-heading">
     <h2 id="new-heading">New account</h2>
     <form (submit)="$event.preventDefault(); create()">
@@ -132,4 +136,5 @@
       </div>
     </form>
   </section>
+  }
 </div>

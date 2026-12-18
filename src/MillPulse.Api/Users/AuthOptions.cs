@@ -10,6 +10,12 @@ public sealed class AuthOptions
     /// </summary>
     public bool Demo { get; set; }
 
+    /// <summary>
+    /// The demo is open to the internet: demo sessions may look at accounts but not change them, and they cannot
+    /// write text other visitors would see (a work order they raise gets a standard title; notes are not kept).
+    /// </summary>
+    public bool PublicDemo { get; set; }
+
     /// <summary>A first manager account, created at startup if no manager exists yet. Leave empty to skip.</summary>
     public BootstrapUser? Bootstrap { get; set; }
 

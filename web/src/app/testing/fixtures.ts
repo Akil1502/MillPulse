@@ -47,6 +47,7 @@ export function me(role: Role, overrides: Partial<Me> = {}): Me {
     role,
     isDemo: true,
     permissions: PERMISSIONS[role],
+    publicDemo: false,
     ...overrides,
   };
 }
