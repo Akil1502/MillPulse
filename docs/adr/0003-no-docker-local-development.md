@@ -22,5 +22,5 @@ use, and it is heavy on Windows laptops.
 - Cloning and running needs only the .NET SDK and Node.js.
 - Production would use a managed PostgreSQL and a managed or containerised MQTT broker; only connection
   strings change.
-- Integration tests use the same local server (database `millpulse_test`). CI will use a PostgreSQL
+- Integration tests use the same local server (database `millpulse_test`). CI uses a PostgreSQL
   service container instead (phase 7).

@@ -74,8 +74,16 @@ Each phase ends with something that works end to end and can be shown.
   machine list with a key of its own.
 - Decision record: [0008](adr/0008-sign-in-roles-and-audit.md).
 
-## Phase 7: Delivery
+## Phase 7: Delivery (done)
 
-- GitHub Actions: build, tests (PostgreSQL as a service container), Playwright end-to-end tests.
-- Container images and deployment to Azure Container Apps with `azd`.
-- A public demo and an animated GIF in the README.
+- GitHub Actions on every push and pull request: the .NET tests with PostgreSQL as a service container, the
+  Angular tests and build, a compile and lint of the Azure templates, then Playwright end-to-end tests in
+  Chromium against the container images, started with `compose.yaml`. On `main`, the tested images are
+  published to GitHub's container registry.
+- Container images built by the .NET SDK on chiseled Ubuntu bases, without Dockerfiles. The API serves the
+  Angular build, with a strict content security policy. `docker compose up` runs everything.
+- Deployment to Azure Container Apps with `azd`: one app of three containers that scales to zero when nobody
+  is looking, and a managed PostgreSQL. Forwarded headers from the TLS proxy are trusted when configured.
+  Demo sessions on the public demo cannot change accounts or write text other visitors would see.
+- An animated GIF at the top of the README.
+- Decision record: [0009](adr/0009-delivery-ci-images-and-a-demo-that-sleeps.md).

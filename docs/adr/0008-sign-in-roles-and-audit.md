@@ -98,7 +98,7 @@ nothing to leak.
   and a separate set of tests covers the real cookie flow.
 - Not done yet:
   - The cookie's Secure flag follows the request's scheme. Behind a TLS-terminating proxy the app must trust
-    forwarded headers (phase 7), or the flag would not be set.
+    forwarded headers, or the flag would not be set. Done in phase 7: see decision record 9.
   - Users cannot change their own password; a manager sets it.
   - An open hub connection outlives a deactivation until it reconnects. Its data is read-only.
   - The MQTT broker has no authentication. In a plant it would sit on the machine network with its own
