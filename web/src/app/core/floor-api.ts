@@ -17,6 +17,20 @@ export class FloorApi {
       .pipe(catchError(toFriendlyError));
   }
 
+  /** Gives one machine a motor fault: it heats up for a few minutes, then trips until a work order repairs it. */
+  overheat(machineCode: string): Observable<ScenarioResult> {
+    return this.http
+      .post<ScenarioResult>('/api/scenarios/overheat', { machineCode })
+      .pipe(catchError(toFriendlyError));
+  }
+
+  /** Moves a section's humidity by `change` points for a while; end breaks follow a few minutes later. */
+  driftHumidity(sectionCode: string, change: number, durationSeconds: number): Observable<ScenarioResult> {
+    return this.http
+      .post<ScenarioResult>('/api/scenarios/humidity', { sectionCode, change, durationSeconds })
+      .pipe(catchError(toFriendlyError));
+  }
+
   restorePower(): Observable<ScenarioResult> {
     return this.http.post<ScenarioResult>('/api/scenarios/restore', {}).pipe(catchError(toFriendlyError));
   }

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MillPulse.Api.Downtime;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Telemetry;
+using MillPulse.Core.Alerts;
 using MillPulse.Core.Floor;
 using MillPulse.Core.Live;
 using MillPulse.Core.Shifts;
@@ -40,6 +41,7 @@ public static partial class DatabaseInitializer
             .ToListAsync(cancellationToken);
         var floor = services.GetRequiredService<LiveFloorState>();
         floor.Load(machines);
+        services.GetRequiredService<AlertEngine>().Load(machines);
 
         var shift = services.GetRequiredService<ShiftCalendar>().ShiftAt(time.GetUtcNow());
         var shiftYarnKg = await YarnSpunSinceAsync(dataSource, shift, cancellationToken);

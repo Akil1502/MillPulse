@@ -2,11 +2,13 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 import { firstValueFrom } from 'rxjs';
 import { FloorApi } from '../core/floor-api';
 import { FloorHub } from '../core/floor-hub';
-import { FloorLayout, FloorTotals, FloorUpdate, MachineLayout, MachineSnapshot, SectionLayout } from '../core/models';
+import { Alert, FloorLayout, FloorTotals, FloorUpdate, MachineLayout, MachineSnapshot, SectionLayout } from '../core/models';
 
 export interface TileView {
   layout: MachineLayout;
   live: MachineSnapshot | undefined;
+  /** The machine's most severe open alert. */
+  alert: Alert | undefined;
 }
 
 export interface SectionView {
@@ -19,6 +21,8 @@ export interface SectionView {
   stopped: number;
   offline: number;
   efficiency: number | null;
+  /** Open alerts about the whole section, such as humidity. */
+  alerts: Alert[];
 }
 
 export interface SpeedPoint {
@@ -52,6 +56,7 @@ export class FloorStore {
   readonly totals = signal<FloorTotals | null>(null);
   readonly machines = signal<ReadonlyMap<number, MachineSnapshot>>(new Map());
   readonly selectedId = signal<number | null>(null);
+  readonly alerts = signal<Alert[]>([]);
   readonly connection = this.hub.status;
   /** Ticks every second so durations such as "stopped for 2 min" stay current. */
   readonly now = signal(Date.now());
@@ -72,18 +77,41 @@ export class FloorStore {
 
   readonly machineCount = computed(() => this.machineIndex().size);
 
+  /** Open alerts, most urgent first: critical before warning, unacknowledged before acknowledged, newest first. */
+  readonly sortedAlerts = computed(() =>
+    [...this.alerts()].sort(
+      (a, b) =>
+        rank(a) - rank(b) || Date.parse(b.raisedAt) - Date.parse(a.raisedAt),
+    ),
+  );
+
+  private readonly alertsByMachine = computed(() => {
+    const byMachine = new Map<number, Alert[]>();
+    for (const alert of this.sortedAlerts()) {
+      if (alert.machineId !== null) {
+        byMachine.set(alert.machineId, [...(byMachine.get(alert.machineId) ?? []), alert]);
+      }
+    }
+    return byMachine;
+  });
+
   readonly sections = computed<SectionView[]>(() => {
     const live = this.machines();
     return (this.layout()?.sections ?? []).map((section, i) => {
       const view: SectionView = {
         layout: section,
         step: i + 1,
-        tiles: section.machines.map((machine) => ({ layout: machine, live: live.get(machine.id) })),
+        tiles: section.machines.map((machine) => ({
+          layout: machine,
+          live: live.get(machine.id),
+          alert: this.alertsByMachine().get(machine.id)?.[0],
+        })),
         running: 0,
         idle: 0,
         stopped: 0,
         offline: 0,
         efficiency: null,
+        alerts: this.sortedAlerts().filter((a) => a.machineId === null && a.sectionCode === section.code),
       };
       let efficiencySum = 0;
       for (const tile of view.tiles) {
@@ -103,6 +131,11 @@ export class FloorStore {
     const id = this.selectedId();
     const entry = id === null ? undefined : this.machineIndex().get(id);
     return entry ? { ...entry, live: this.machines().get(entry.machine.id) } : null;
+  });
+
+  readonly selectedAlerts = computed<Alert[]>(() => {
+    const id = this.selectedId();
+    return id === null ? [] : (this.alertsByMachine().get(id) ?? []);
   });
 
   readonly selectedHistory = computed<SpeedPoint[]>(() => {
@@ -130,6 +163,7 @@ export class FloorStore {
     await this.hub.connect({
       snapshot: (update) => this.applySnapshot(update),
       delta: (update) => this.applyDelta(update),
+      alerts: (alerts) => this.alerts.set(alerts),
     });
   }
 
@@ -141,7 +175,17 @@ export class FloorStore {
     this.snapshotAt = Date.parse(update.totals.at);
     this.machines.set(new Map(update.machines.map((m) => [m.id, m])));
     this.totals.set(update.totals);
+    if (update.alerts) {
+      this.alerts.set(update.alerts);
+    }
     this.recordSpeeds(update.machines, this.snapshotAt);
+  }
+
+  /** Applies an alert the API returned after an action, before the hub's push arrives. */
+  updateAlert(alert: Alert): void {
+    this.alerts.update((alerts) =>
+      alert.resolvedAt ? alerts.filter((a) => a.id !== alert.id) : alerts.map((a) => (a.id === alert.id ? alert : a)),
+    );
   }
 
   applyDelta(update: FloorUpdate): void {
@@ -178,4 +222,8 @@ export class FloorStore {
     }
     this.historyVersion.update((v) => v + 1);
   }
+}
+
+function rank(alert: Alert): number {
+  return (alert.severity === 'critical' ? 0 : 2) + (alert.acknowledgedAt ? 1 : 0);
 }

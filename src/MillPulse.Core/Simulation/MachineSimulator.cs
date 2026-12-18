@@ -12,6 +12,18 @@ public sealed class MachineSimulator
     /// <summary>Time a machine takes to reach full speed after a restart.</summary>
     public static readonly TimeSpan RampUp = TimeSpan.FromSeconds(8);
 
+    /// <summary>How fast a faulty motor's temperature target climbs while it runs.</summary>
+    public const double FaultHeatingPerMinute = 6;
+
+    /// <summary>The motor overload trips this far above the machine's normal running temperature.</summary>
+    public const double TripRiseC = 35;
+
+    /// <summary>A tripped machine stays down until it is repaired, or at most this long.</summary>
+    public static readonly TimeSpan LongestRepair = TimeSpan.FromMinutes(30);
+
+    /// <summary>On average a machine develops a motor or bearing fault once in this many days of running.</summary>
+    public const double MeanDaysBetweenFaults = 10;
+
     private readonly MachineProfile _profile;
     private readonly Random _rng;
     private readonly double _condition;
@@ -21,6 +33,8 @@ public sealed class MachineSimulator
     private TimeSpan _remainingStop;
     private TimeSpan _sinceRestart = RampUp;
     private double _temperatureC;
+    private TimeSpan? _faultAge;
+    private bool _tripped;
 
     public MachineSimulator(int machineId, MachineProfile profile, Random rng, bool randomStartState = true)
     {
@@ -43,6 +57,13 @@ public sealed class MachineSimulator
     public MachineState State => _state;
     public StopCode StopCode => _stopCode;
     public TimeSpan RemainingStop => _remainingStop;
+    public double TemperatureC => _temperatureC;
+
+    /// <summary>The machine has a motor or bearing fault that heats it up while it runs.</summary>
+    public bool HasFault => _faultAge is not null;
+
+    /// <summary>The fault has tripped the motor overload; the machine stays down until it is repaired.</summary>
+    public bool Tripped => _tripped;
 
     public TelemetryMessage Step(DateTimeOffset now, TimeSpan dt, double humidityPct, double ambientC)
     {
@@ -56,6 +77,15 @@ public sealed class MachineSimulator
             {
                 var stop = PickStop();
                 BeginStop(stop.Code, SampleDuration(stop.MeanMinutes));
+            }
+
+            if (_faultAge is null && _rng.NextDouble() < seconds / (MeanDaysBetweenFaults * 86_400))
+            {
+                _faultAge = TimeSpan.Zero;
+            }
+            else if (_faultAge is { } age && _state == MachineState.Running)
+            {
+                _faultAge = age + dt;
             }
         }
         else
@@ -82,8 +112,15 @@ public sealed class MachineSimulator
             : 0;
 
         // Motors warm up while running and cool towards the room temperature when stopped (time constant 2 min).
-        var targetTemperature = running ? _profile.RunningTemperatureC * (0.9 + 0.1 * speedRatio) : ambientC;
+        // A faulty motor's target keeps climbing for as long as it runs, until the overload trips it.
+        var faultHeat = _faultAge is { } faultAge ? FaultHeatingPerMinute * faultAge.TotalMinutes : 0;
+        var targetTemperature = running ? _profile.RunningTemperatureC * (0.9 + 0.1 * speedRatio) + faultHeat : ambientC;
         _temperatureC += (targetTemperature - _temperatureC) * (1 - Math.Exp(-seconds / 120));
+        if (running && _faultAge is not null && _temperatureC >= _profile.RunningTemperatureC + TripRiseC)
+        {
+            BeginStop(StopCode.Mechanical, LongestRepair);
+            _tripped = true;
+        }
 
         return new TelemetryMessage(
             MachineId,
@@ -98,8 +135,49 @@ public sealed class MachineSimulator
             Math.Round(wasteKg, 6));
     }
 
-    /// <summary>Stops the machine for a known time, for example a power cut. Overrides any current stop.</summary>
-    public void ForceStop(StopCode code, TimeSpan duration) => BeginStop(code, duration);
+    /// <summary>
+    /// Stops the machine for a known time, for example a power cut. Overrides any current stop, except a tripped
+    /// motor, which stays a breakdown until it is repaired.
+    /// </summary>
+    public void ForceStop(StopCode code, TimeSpan duration)
+    {
+        if (!_tripped)
+        {
+            BeginStop(code, duration);
+        }
+    }
+
+    /// <summary>Starts a motor or bearing fault. Returns false if the machine already has one.</summary>
+    public bool StartFault()
+    {
+        if (_faultAge is not null)
+        {
+            return false;
+        }
+
+        _faultAge = TimeSpan.Zero;
+        return true;
+    }
+
+    /// <summary>
+    /// A fitter has fixed the machine: clears any fault, and restarts it after <paramref name="restartDelay"/> if the
+    /// fault had tripped it. Returns false if there was nothing to repair.
+    /// </summary>
+    public bool Repair(TimeSpan restartDelay)
+    {
+        if (_faultAge is null && !_tripped)
+        {
+            return false;
+        }
+
+        _faultAge = null;
+        if (_tripped)
+        {
+            _remainingStop = restartDelay;
+        }
+
+        return true;
+    }
 
     /// <summary>Ends a power cut early, restarting after <paramref name="restartDelay"/> (machines come back one by one).</summary>
     public void RestorePower(TimeSpan restartDelay)
@@ -126,6 +204,13 @@ public sealed class MachineSimulator
 
     private void Restart()
     {
+        if (_tripped)
+        {
+            // Back after a repair, or after the longest repair time: either way a fitter has dealt with the fault.
+            _tripped = false;
+            _faultAge = null;
+        }
+
         _state = MachineState.Running;
         _stopCode = StopCode.None;
         _remainingStop = TimeSpan.Zero;

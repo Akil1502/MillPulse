@@ -1,6 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { FloorApi } from '../core/floor-api';
+import { MaintenanceApi } from '../core/maintenance-api';
 import { formatDecimal, formatDuration, formatInteger, formatPercent } from '../core/format';
-import { STATE_LABELS, STOP_REASONS } from '../core/models';
+import { ALERT_TITLES, Alert, STATE_LABELS, STOP_REASONS, WorkOrderPriority } from '../core/models';
 import { HISTORY_WINDOW_MS, SelectedMachine, SpeedPoint } from './floor-store';
 import { Sparkline } from './sparkline';
 
@@ -14,12 +17,60 @@ import { Sparkline } from './sparkline';
   styleUrl: './machine-drawer.scss',
 })
 export class MachineDrawer {
+  private readonly maintenance = inject(MaintenanceApi);
+  private readonly floorApi = inject(FloorApi);
+
   readonly selection = input.required<SelectedMachine>();
+  /** The machine's open alerts. */
+  readonly alerts = input<Alert[]>([]);
   readonly history = input<SpeedPoint[]>([]);
   readonly now = input(Date.now());
   readonly closed = output<void>();
 
   protected readonly historyWindowMs = HISTORY_WINDOW_MS;
+  protected readonly titles = ALERT_TITLES;
+
+  private readonly code = computed(() => this.selection().machine.code);
+  /** Reset when another machine is selected, but not by the live updates of this one. */
+  protected readonly orderTitle = linkedSignal({ source: this.code, computation: (code) => `${code}: ` });
+  protected readonly orderPriority = linkedSignal<string, WorkOrderPriority>({ source: this.code, computation: () => 'normal' });
+  protected readonly message = linkedSignal<string, { text: string; error: boolean } | null>({
+    source: this.code,
+    computation: () => null,
+  });
+  protected readonly busy = signal(false);
+  protected readonly canRaise = computed(() => this.orderTitle().trim().length > this.code().length + 2);
+
+  protected async raiseWorkOrder(): Promise<void> {
+    const { machine } = this.selection();
+    await this.run(async () => {
+      const order = await firstValueFrom(
+        this.maintenance.createWorkOrder({
+          title: this.orderTitle().trim(),
+          machineId: machine.id,
+          priority: this.orderPriority(),
+        }),
+      );
+      this.orderTitle.set(`${machine.code}: `);
+      return `Work order ${order.id} raised. Track it on the maintenance page.`;
+    });
+  }
+
+  protected overheat(): Promise<void> {
+    return this.run(async () => (await firstValueFrom(this.floorApi.overheat(this.code()))).message);
+  }
+
+  private async run(action: () => Promise<string>): Promise<void> {
+    this.busy.set(true);
+    this.message.set(null);
+    try {
+      this.message.set({ text: await action(), error: false });
+    } catch (error) {
+      this.message.set({ text: error instanceof Error ? error.message : 'Something went wrong.', error: true });
+    } finally {
+      this.busy.set(false);
+    }
+  }
 
   protected readonly state = computed(() => this.selection().live?.state ?? 'offline');
   protected readonly stateLabel = computed(() => STATE_LABELS[this.state()]);

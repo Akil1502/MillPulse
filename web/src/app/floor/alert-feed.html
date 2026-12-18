@@ -1,0 +1,84 @@
+<section class="feed" aria-labelledby="alerts-heading" [class.empty]="alerts().length === 0">
+  <header>
+    <h2 id="alerts-heading">
+      Alerts
+      @if (alerts().length > 0) {
+        <span class="count" [class.critical]="criticalCount() > 0">{{ alerts().length }}</span>
+      }
+    </h2>
+    @if (alerts().length === 0) {
+      <p class="clear">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        No open alerts. Watching motor temperature, repeated breakdowns, humidity and end breaks.
+      </p>
+    }
+    <a routerLink="/maintenance" class="link">Maintenance</a>
+  </header>
+
+  @if (alerts().length > 0) {
+    <ul>
+      @for (alert of visible(); track alert.id) {
+        <li [attr.data-severity]="alert.severity">
+          <span class="icon" aria-hidden="true">
+            @if (alert.severity === 'critical') {
+              <svg viewBox="0 0 24 24"><path class="shape" d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" /><path class="mark" d="M12 7v6M12 16.5v.5" /></svg>
+            } @else {
+              <svg viewBox="0 0 24 24"><path class="shape" d="M12 2.5l10.5 18.5h-21z" /><path class="mark" d="M12 9.5v5M12 17.5v.5" /></svg>
+            }
+          </span>
+
+          <div class="what">
+            <p class="title">
+              @if (alert.machineId !== null) {
+                <button type="button" class="subject" (click)="selectMachine.emit(alert.machineId)">{{ alert.machineCode }}</button>
+              } @else {
+                <span class="subject">{{ alert.sectionName }}</span>
+              }
+              <span class="rule">{{ titles[alert.rule] }}</span>
+              <span class="severity">{{ severities[alert.severity] }}</span>
+            </p>
+            <p class="message">{{ alert.message }}</p>
+            <p class="meta">
+              <span>{{ raised(alert) }}</span>
+              @if (alert.acknowledgedAt) {
+                <span class="chip">Acknowledged</span>
+              }
+              @if (alert.escalatedAt) {
+                <span class="chip escalated" [title]="alert.autoEscalated ? 'Nobody acknowledged it within 10 minutes' : ''">
+                  Escalated{{ alert.autoEscalated ? ': not acknowledged in time' : '' }}
+                </span>
+              }
+              @if (alert.workOrderId !== null) {
+                <a class="chip order" routerLink="/maintenance">
+                  Work order {{ alert.workOrderId }} · {{ orderStatuses[alert.workOrderStatus ?? 'open'] }}
+                </a>
+              }
+            </p>
+            @if (error()?.id === alert.id) {
+              <p class="error" role="alert">{{ error()!.message }}</p>
+            }
+          </div>
+
+          <div class="actions" role="group" [attr.aria-label]="'Actions for ' + subject(alert)">
+            @if (!alert.acknowledgedAt) {
+              <button type="button" [disabled]="busyId() === alert.id" (click)="acknowledge(alert)">Acknowledge</button>
+            }
+            @if (!alert.escalatedAt) {
+              <button type="button" [disabled]="busyId() === alert.id" (click)="escalate(alert)">Escalate</button>
+            }
+            @if (alert.workOrderId === null) {
+              <button type="button" class="primary" [disabled]="busyId() === alert.id" (click)="raiseWorkOrder(alert)">
+                Work order
+              </button>
+            }
+          </div>
+        </li>
+      }
+    </ul>
+    @if (hidden() > 0) {
+      <button type="button" class="more" (click)="expanded.set(!expanded())" [attr.aria-expanded]="expanded()">
+        {{ expanded() ? 'Show fewer' : 'Show all ' + alerts().length }}
+      </button>
+    }
+  }
+</section>

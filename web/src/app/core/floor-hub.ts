@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
-import { FloorUpdate } from './models';
+import { Alert, FloorUpdate } from './models';
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
@@ -9,6 +9,8 @@ export interface FloorHubHandlers {
   snapshot(update: FloorUpdate): void;
   /** Only what changed, pushed by the server twice a second. */
   delta(update: FloorUpdate): void;
+  /** Every open alert, pushed whenever one of them changes. */
+  alerts?(alerts: Alert[]): void;
 }
 
 /**
@@ -33,6 +35,7 @@ export class FloorHub {
     this.connection = connection;
 
     connection.on('FloorDelta', (update: FloorUpdate) => handlers.delta(update));
+    connection.on('AlertsChanged', (alerts: Alert[]) => handlers.alerts?.(alerts));
     connection.onreconnecting(() => this.status.set('reconnecting'));
     connection.onreconnected(() => void this.loadSnapshot(handlers));
     connection.onclose(() => {

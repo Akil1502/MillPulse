@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FloorApi } from '../core/floor-api';
 import { FloorHub, FloorHubHandlers } from '../core/floor-hub';
 import { FloorLayout, FloorTotals, FloorUpdate, MachineSnapshot } from '../core/models';
+import { alert } from '../testing/fixtures';
 import { FloorStore } from './floor-store';
 
 const layout: FloorLayout = {
@@ -156,5 +157,51 @@ describe('FloorStore', () => {
 
     expect(store.loadError()).toBe('Cannot reach the MillPulse API.');
     expect(hub.connect).not.toHaveBeenCalled();
+  });
+
+  it('takes the open alerts from the snapshot and then from each push', () => {
+    handlers.snapshot({ ...snapshot(), alerts: [alert(1)] });
+    expect(store.alerts()).toHaveLength(1);
+
+    handlers.alerts?.([alert(1), alert(2, { rule: 'humidity', machineId: null, machineCode: null })]);
+
+    expect(store.alerts()).toHaveLength(2);
+  });
+
+  it('puts critical and unacknowledged alerts first', () => {
+    handlers.alerts?.([
+      alert(1, { raisedAt: '2026-12-17T09:05:00Z' }),
+      alert(2, { severity: 'critical', acknowledgedAt: '2026-12-17T09:01:00Z' }),
+      alert(3, { severity: 'critical' }),
+      alert(4, { raisedAt: '2026-12-17T09:01:00Z', acknowledgedAt: '2026-12-17T09:02:00Z' }),
+    ]);
+
+    expect(store.sortedAlerts().map((a) => a.id)).toEqual([3, 2, 1, 4]);
+  });
+
+  it('flags each machine with its most urgent alert and keeps section alerts on the section', () => {
+    handlers.snapshot(snapshot());
+    handlers.alerts?.([
+      alert(1),
+      alert(2, { rule: 'repeatedStops', severity: 'critical' }),
+      alert(3, { rule: 'humidity', machineId: null, machineCode: null }),
+    ]);
+
+    const [section] = store.sections();
+    expect(section.tiles[0].alert).toBeUndefined();
+    expect(section.tiles[1].alert?.id).toBe(2);
+    expect(section.alerts.map((a) => a.id)).toEqual([3]);
+    store.select(2);
+    expect(store.selectedAlerts().map((a) => a.id)).toEqual([2, 1]);
+  });
+
+  it('applies an alert returned by an action, and drops it once resolved', () => {
+    handlers.alerts?.([alert(1), alert(2)]);
+
+    store.updateAlert(alert(1, { acknowledgedAt: '2026-12-17T09:03:00Z' }));
+    expect(store.alerts().find((a) => a.id === 1)?.acknowledgedAt).not.toBeNull();
+
+    store.updateAlert(alert(2, { resolvedAt: '2026-12-17T09:04:00Z' }));
+    expect(store.alerts().map((a) => a.id)).toEqual([1]);
   });
 });

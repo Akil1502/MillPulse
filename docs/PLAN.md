@@ -25,11 +25,16 @@ Each phase ends with something that works end to end and can be shown.
   and opens without a connection.
 - Decision record: [0004](adr/0004-oee-rollups-and-confirmed-stop-reasons.md).
 
-## Phase 3: Alerts and maintenance
+## Phase 3: Alerts and maintenance (done)
 
-- Rules engine: end breaks above a limit, humidity out of range, motor temperature rising, repeated stops.
-- Alert feed in the dashboard with acknowledge and escalate.
-- Maintenance work orders raised from alerts; MTBF and MTTR per machine.
+- Rules engine on the live floor: end breaks above normal, humidity out of range, motor temperature rising,
+  repeated breakdowns. Hold times and hysteresis, so alerts do not flicker.
+- Alert feed on the live floor, pushed over SignalR: acknowledge, escalate (automatically after 10 minutes
+  without acknowledgement), raise a work order. Alert flags on machine tiles and section panels.
+- Maintenance work orders raised from alerts or machines, started and completed with notes.
+- Maintenance page: work orders by status, MTBF and MTTR per machine, time to acknowledge, alert history.
+- Simulated motor faults that heat up and trip until repaired, and humidity drifts that raise end breaks.
+- Decision record: [0005](adr/0005-alert-rules-and-work-orders.md).
 
 ## Phase 4: Replay
 
