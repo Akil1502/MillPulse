@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using MillPulse.Api.Data;
 using MillPulse.Api.Telemetry;
+using MillPulse.Core.Users;
+using MillPulse.Api.Users;
 using MillPulse.Core.Telemetry;
 
 namespace MillPulse.Api.Scenarios;
@@ -38,7 +40,9 @@ public static class ScenarioEndpoints
     {
         var group = app.MapGroup("/api/scenarios")
             .WithTags("Demo scenarios")
-            .RequireRateLimiting(RateLimitPolicy);
+            .RequireRateLimiting(RateLimitPolicy)
+            .RequireAuthorization(nameof(Permission.RunScenarios))
+            .AddEndpointFilter(RecordRunAsync);
 
         group.MapPost("/power-cut", PowerCutAsync)
             .WithName("SimulatePowerCut")
@@ -156,6 +160,22 @@ public static class ScenarioEndpoints
         var direction = request.Change > 0 ? "up" : "down";
         return TypedResults.Accepted((string?)null, new ScenarioResult(
             $"Humidity in {sectionName} is drifting {direction} by {Math.Abs(request.Change):0} points for {request.DurationSeconds / 60} minutes."));
+    }
+
+    /// <summary>Records every scenario that was sent to the simulator in the audit trail, with what it did.</summary>
+    private static async ValueTask<object?> RecordRunAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var result = await next(context);
+        if (result is INestedHttpResult { Result: Accepted<ScenarioResult> { Value: { } run } })
+        {
+            var http = context.HttpContext;
+            var db = http.RequestServices.GetRequiredService<MillDbContext>();
+            var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+            db.Record(http.User, AuditAction.ScenarioRun, now, http.Request.Path.Value?.Split('/')[^1], run.Message);
+            await db.SaveChangesAsync(http.RequestAborted);
+        }
+
+        return result;
     }
 
     private static ProblemHttpResult SimulatorUnavailable() => TypedResults.Problem(

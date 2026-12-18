@@ -73,9 +73,15 @@
                 @if (order.alertRule) {
                   <p class="from">From alert: {{ titles[order.alertRule] }}</p>
                 }
+                @if (order.createdBy) {
+                  <p class="from">Raised by {{ order.createdBy }}</p>
+                }
+                @if (order.status === 'inProgress' && order.startedBy) {
+                  <p class="from">Started by {{ order.startedBy }}</p>
+                }
                 @if (order.status === 'done') {
                   <p class="done">
-                    Done in {{ turnaround(order) }}@if (order.notes) {: {{ order.notes }}}
+                    Done in {{ turnaround(order) }}{{ order.completedBy ? ' by ' + order.completedBy : '' }}@if (order.notes) {: {{ order.notes }}}
                   </p>
                 }
 
@@ -94,9 +100,9 @@
                       <button type="button" (click)="completing.set(null)">Cancel</button>
                     </div>
                   </form>
-                } @else if (order.status === 'open') {
+                } @else if (order.status === 'open' && auth.can('doMaintenance')) {
                   <button type="button" [disabled]="busyId() === order.id" (click)="start(order)">Start work</button>
-                } @else if (order.status === 'inProgress') {
+                } @else if (order.status === 'inProgress' && auth.can('doMaintenance')) {
                   <button type="button" class="primary" (click)="openCompletion(order)">Complete</button>
                 }
                 @if (actionError()?.id === order.id) {

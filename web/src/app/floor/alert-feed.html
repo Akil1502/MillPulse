@@ -47,11 +47,11 @@
             <p class="meta">
               <span>{{ raised(alert) }}</span>
               @if (alert.acknowledgedAt) {
-                <span class="chip">Acknowledged</span>
+                <span class="chip">Acknowledged{{ alert.acknowledgedBy ? ' by ' + alert.acknowledgedBy : '' }}</span>
               }
               @if (alert.escalatedAt) {
                 <span class="chip escalated" [title]="alert.autoEscalated ? 'Nobody acknowledged it within 10 minutes' : ''">
-                  Escalated{{ alert.autoEscalated ? ': not acknowledged in time' : '' }}
+                  Escalated{{ alert.autoEscalated ? ': not acknowledged in time' : alert.escalatedBy ? ' by ' + alert.escalatedBy : '' }}
                 </span>
               }
               @if (alert.workOrderId !== null) {
@@ -65,7 +65,7 @@
             }
           </div>
 
-          @if (!readonly()) {
+          @if (!readonly() && canAct()) {
           <div class="actions" role="group" [attr.aria-label]="'Actions for ' + subject(alert)">
             @if (!alert.acknowledgedAt) {
               <button type="button" [disabled]="busyId() === alert.id" (click)="acknowledge(alert)">Acknowledge</button>

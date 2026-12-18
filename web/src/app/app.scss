@@ -107,3 +107,57 @@ main:focus {
     display: none;
   }
 }
+
+.user {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+
+  .who {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin: 0;
+    line-height: 1.2;
+  }
+
+  .name {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .role {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  button {
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--muted);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+  }
+}
+
+@media (max-width: 720px) {
+  .user .who {
+    display: none;
+  }
+}

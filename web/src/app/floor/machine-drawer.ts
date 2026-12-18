@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { AuthService } from '../core/auth';
 import { FloorApi } from '../core/floor-api';
 import { MaintenanceApi } from '../core/maintenance-api';
 import { formatDecimal, formatDuration, formatInteger, formatPercent } from '../core/format';
@@ -19,6 +20,7 @@ import { Sparkline } from './sparkline';
 export class MachineDrawer {
   private readonly maintenance = inject(MaintenanceApi);
   private readonly floorApi = inject(FloorApi);
+  protected readonly auth = inject(AuthService);
 
   readonly selection = input.required<SelectedMachine>();
   /** The machine's open alerts. */

@@ -2,6 +2,10 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -15,11 +19,13 @@ using MillPulse.Api.Reporting;
 using MillPulse.Api.Scaling;
 using MillPulse.Api.Scenarios;
 using MillPulse.Api.Telemetry;
+using MillPulse.Api.Users;
 using MillPulse.Core.Alerts;
 using MillPulse.Core.Downtime;
 using MillPulse.Core.Live;
 using MillPulse.Core.Shifts;
 using MillPulse.Core.Telemetry;
+using MillPulse.Core.Users;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -41,6 +47,67 @@ builder.Services.Configure<AlertOptions>(builder.Configuration.GetSection(AlertO
 builder.Services.Configure<LeadershipOptions>(builder.Configuration.GetSection(LeadershipOptions.Section));
 
 builder.Services.AddSingleton(TimeProvider.System);
+
+// Sign-in: ASP.NET Core Identity with a session cookie. Every endpoint needs a signed-in user unless it says
+// otherwise (the fallback policy), and each action needs the permission its role grants (MillPulse.Core.Users).
+builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.Section));
+builder.Services.Configure<GatewayOptions>(builder.Configuration.GetSection(GatewayOptions.Section));
+builder.Services
+    .AddIdentityCore<User>(options =>
+    {
+        // Length over composition rules (NIST SP 800-63B): 10 characters, any kind.
+        options.Password.RequiredLength = 10;
+        options.Password.RequiredUniqueChars = 4;
+        options.Password.RequireDigit = false;
+        options.Password.RequireLowercase = false;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+        options.Lockout.AllowedForNewUsers = true;
+        options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyz0123456789._-";
+    })
+    .AddEntityFrameworkStores<MillDbContext>()
+    .AddSignInManager()
+    .AddClaimsPrincipalFactory<UserClaimsFactory>();
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
+    .AddScheme<AuthenticationSchemeOptions, GatewayKeyHandler>(GatewayKeyHandler.SchemeName, null)
+    .AddIdentityCookies();
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.Name = "millpulse.auth";
+    options.Cookie.HttpOnly = true;
+    // Not sent on requests started by other sites, which rules out cross-site request forgery.
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.ExpireTimeSpan = TimeSpan.FromHours(12);
+    options.SlidingExpiration = true;
+    // An API answers 401 and 403; the web app shows its own sign-in page.
+    options.Events.OnRedirectToLogin = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
+});
+// Changing someone's role or deactivating them changes their security stamp; sessions check it every minute.
+builder.Services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.FromMinutes(1));
+// The keys that protect the cookie live in PostgreSQL, so a cookie from one API instance works on every other.
+builder.Services.AddDataProtection().SetApplicationName("MillPulse").PersistKeysToDbContext<MillDbContext>();
+var authorization = builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+    .AddPolicy(GatewayKeyHandler.SchemeName, policy => policy
+        .AddAuthenticationSchemes(GatewayKeyHandler.SchemeName)
+        .RequireRole(GatewayKeyHandler.GatewayRole));
+foreach (var permission in Enum.GetValues<Permission>())
+{
+    authorization.AddPolicy(permission.ToString(), policy =>
+        policy.RequireRole(Permissions.RolesWith(permission).Select(role => role.ToString())));
+}
 
 // Scaling out: every instance serves its own browsers from its own live view; one leader, chosen with a PostgreSQL
 // advisory lock, stores data and runs the jobs; Redis (if configured) tells instances about changes.
@@ -113,8 +180,9 @@ builder.Services.AddSingleton<BroadcastStats>();
 builder.Services.AddHostedService<FloorBroadcaster>();
 
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(enumsAsCamelCaseStrings));
-// A shift's replay is about a megabyte of JSON arrays that compress twentyfold. The API returns no secrets (no
-// tokens or session data in response bodies), so compressing over HTTPS exposes nothing; revisit with sign-in.
+// A shift's replay is about a megabyte of JSON arrays that compress twentyfold. Compression over HTTPS can leak a
+// secret that sits in a response body next to text an attacker controls (BREACH). The session lives in a cookie
+// header, which is not compressed, and no response body carries a token, so there is nothing to leak.
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;
@@ -135,6 +203,11 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(DowntimeEndpoints.RateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+    // Slows password guessing from one address; lockout after five failures protects each account.
+    var signInsPerMinute = builder.Configuration.GetValue("Auth:SignInsPerMinute", 10);
+    options.AddPolicy(AuthEndpoints.RateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = signInsPerMinute, Window = TimeSpan.FromMinutes(1) }));
 });
 
 var app = builder.Build();
@@ -145,12 +218,14 @@ app.UseInstanceHeader();
 app.UseResponseCompression();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference(options => options.WithTitle("MillPulse API"));
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference(options => options.WithTitle("MillPulse API")).AllowAnonymous();
 }
 
 app.MapDefaultEndpoints();
@@ -163,6 +238,9 @@ app.MapWorkOrderEndpoints();
 app.MapReliabilityEndpoints();
 app.MapReplayEndpoints();
 app.MapDiagnosticsEndpoints();
+app.MapAuthEndpoints();
+app.MapUserEndpoints();
+app.MapAuditEndpoints();
 app.MapHub<FloorHub>(FloorHub.Path);
 
 app.Run();

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject } from '@angular/core';
+import { AuthService } from '../core/auth';
 import { formatClock, formatDuration } from '../core/format';
 import { AlertFeed } from './alert-feed';
 import { DemoControls } from './demo-controls';
@@ -18,6 +19,7 @@ import { SectionPanel } from './section-panel';
 })
 export class FloorPage implements OnInit {
   protected readonly store = inject(FloorStore);
+  protected readonly auth = inject(AuthService);
 
   protected readonly timeZone = computed(() => this.store.layout()?.timeZone ?? 'Asia/Kolkata');
 

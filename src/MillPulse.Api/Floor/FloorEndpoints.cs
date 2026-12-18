@@ -24,6 +24,7 @@ public static class FloorEndpoints
             .WithSummary("Every machine's current state and the plant totals. Browsers use the SignalR hub instead.");
 
         group.MapGet("/machines", GetMachinesAsync)
+            .RequireAuthorization(Users.GatewayKeyHandler.SchemeName)
             .WithName("GetMachines")
             .WithSummary("Flat list of machines, as used by the telemetry gateway (the simulator).");
 

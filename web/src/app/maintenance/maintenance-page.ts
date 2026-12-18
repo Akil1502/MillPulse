@@ -2,6 +2,7 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { AuthService } from '../core/auth';
 import { friendlyMessage } from '../core/floor-api';
 import { formatAge, formatClock, formatDecimal, formatDuration } from '../core/format';
 import { MaintenanceApi } from '../core/maintenance-api';
@@ -30,6 +31,7 @@ const RELIABILITY_ROWS = 12;
 })
 export class MaintenancePage {
   private readonly api = inject(MaintenanceApi);
+  protected readonly auth = inject(AuthService);
 
   protected readonly days = signal(7);
   protected readonly now = signal(Date.now());

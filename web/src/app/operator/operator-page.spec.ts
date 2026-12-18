@@ -3,7 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AuthService } from '../core/auth';
 import { I18n } from '../core/i18n';
+import { me } from '../testing/fixtures';
 import { DowntimeEvent, FloorLayout, SectionDowntime } from '../core/models';
 import { OperatorPage } from './operator-page';
 
@@ -28,6 +30,7 @@ const stop = (id: number, code: string, patch: Partial<DowntimeEvent> = {}): Dow
   confirmedCode: null,
   reason: 'mechanical',
   needsReason: true,
+  confirmedBy: null,
   ...patch,
 });
 
@@ -52,6 +55,7 @@ describe('OperatorPage', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
     http = TestBed.inject(HttpTestingController);
     TestBed.inject(I18n).setLang('en');
+    TestBed.inject(AuthService).me.set(me('operator'));
   });
 
   afterEach(() => http.verify());
@@ -143,5 +147,20 @@ describe('OperatorPage', () => {
     await open('RA', 'fail');
 
     expect(page.querySelector('.banner')?.textContent).toBe('Cannot reach the server. Trying again…');
+  });
+
+  it('shows a fitter the stops but not the buttons to confirm them, and says who confirmed', async () => {
+    TestBed.inject(AuthService).me.set(me('maintenance'));
+    await open('RA', {
+      ...downtime,
+      events: [...downtime.events, stop(9, 'RA-09', { needsReason: false, confirmedCode: 'electrical', reason: 'electrical', confirmedBy: 'Kavitha' })],
+    });
+
+    expect(page.querySelector('.needs button')).toBeNull();
+    expect(page.querySelector('.needs .readonly .code')?.textContent).toBe('RA-07');
+    expect(page.querySelector('.change')).toBeNull();
+    expect(text()).toContain('Your role cannot confirm stop reasons.');
+    expect(text()).toContain('Confirmed by Kavitha');
+    expect(page.querySelector('.who')?.textContent).toContain('Signed in as Murugan · Maintenance');
   });
 });

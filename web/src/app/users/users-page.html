@@ -1,0 +1,135 @@
+<div class="page">
+  <header>
+    <h1>Users</h1>
+    <p class="sub">Accounts are created here; there is no sign-up. People who leave are deactivated, never deleted, so the audit log keeps their names.</p>
+  </header>
+
+  @if (loadError(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  <section class="card" aria-labelledby="accounts-heading">
+    <h2 id="accounts-heading">Accounts</h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Username</th>
+            <th scope="col">Role</th>
+            <th scope="col">Last signed in</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (user of users(); track user.id) {
+            <tr [class.inactive]="!user.isActive">
+              <th scope="row">
+                {{ user.displayName }}
+                @if (user.isDemo) {
+                  <span class="tag">demo</span>
+                }
+                @if (isSelf(user)) {
+                  <span class="tag">you</span>
+                }
+                @if (!user.isActive) {
+                  <span class="tag off">deactivated</span>
+                }
+              </th>
+              <td class="mono">{{ user.userName }}</td>
+              <td>
+                @if (user.isDemo || isSelf(user) || !user.isActive) {
+                  {{ roleLabels[user.role] }}
+                } @else {
+                  <label>
+                    <span class="visually-hidden">Role of {{ user.displayName }}</span>
+                    <select [disabled]="busyId() === user.id" (change)="changeRole(user, $any($event.target).value)">
+                      @for (role of roles; track role) {
+                        <option [value]="role" [selected]="role === user.role">{{ roleLabels[role] }}</option>
+                      }
+                    </select>
+                  </label>
+                }
+              </td>
+              <td [title]="user.lastSignInAt ? (user.lastSignInAt | date: 'medium') : ''">{{ lastSeen(user) }}</td>
+              <td class="actions">
+                @if (!user.isDemo && !isSelf(user)) {
+                  <button type="button" [disabled]="busyId() === user.id" (click)="setActive(user, !user.isActive)">
+                    {{ user.isActive ? 'Deactivate' : 'Reactivate' }}
+                  </button>
+                }
+                @if (rowError()?.id === user.id) {
+                  <p class="error" role="alert">{{ rowError()!.message }}</p>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">Changing someone's role or deactivating them ends their session within a minute.</p>
+  </section>
+
+  <section class="card" aria-labelledby="new-heading">
+    <h2 id="new-heading">New account</h2>
+    <form (submit)="$event.preventDefault(); create()">
+      <div class="field">
+        <label for="new-name">Name</label>
+        <input id="new-name" required maxlength="80" [value]="form.displayName()" (input)="form.displayName.set($any($event.target).value)" />
+        @if (fieldErrors()['displayName']; as messages) {
+          <p class="error">{{ messages[0] }}</p>
+        }
+      </div>
+      <div class="field">
+        <label for="new-username">Username</label>
+        <input
+          id="new-username"
+          required
+          maxlength="40"
+          autocapitalize="none"
+          spellcheck="false"
+          aria-describedby="username-hint"
+          [value]="form.userName()"
+          (input)="form.userName.set($any($event.target).value)"
+        />
+        <p class="hint" id="username-hint">Lowercase letters, digits, dots, dashes.</p>
+        @if (fieldErrors()['userName']; as messages) {
+          <p class="error">{{ messages[0] }}</p>
+        }
+      </div>
+      <div class="field">
+        <label for="new-role">Role</label>
+        <select id="new-role" (change)="form.role.set($any($event.target).value)">
+          @for (role of roles; track role) {
+            <option [value]="role" [selected]="role === form.role()">{{ roleLabels[role] }}</option>
+          }
+        </select>
+      </div>
+      <div class="field">
+        <label for="new-password">Password</label>
+        <input
+          id="new-password"
+          type="password"
+          required
+          autocomplete="new-password"
+          aria-describedby="password-hint"
+          [value]="form.password()"
+          (input)="form.password.set($any($event.target).value)"
+        />
+        <p class="hint" id="password-hint">At least 10 characters. A few words make a good one.</p>
+        @if (fieldErrors()['password']; as messages) {
+          <p class="error">{{ messages[0] }}</p>
+        }
+      </div>
+      <div class="submit">
+        <button type="submit" class="primary" [disabled]="creating()">Create account</button>
+        @if (createError(); as message) {
+          <p class="error" role="alert">{{ message }}</p>
+        }
+        @if (created(); as message) {
+          <p class="done" role="status">{{ message }}</p>
+        }
+      </div>
+    </form>
+  </section>
+</div>

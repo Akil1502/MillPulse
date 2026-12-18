@@ -32,6 +32,7 @@ public static class DiagnosticsEndpoints
                 connections.Count, pipeline.Totals, broadcast.Totals, Environment.WorkingSet, GC.GetTotalMemory(false),
                 System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds))
             .WithTags("Diagnostics")
+            .RequireAuthorization(nameof(MillPulse.Core.Users.Permission.ViewDiagnostics))
             .WithSummary("This instance: whether it leads, its browsers, and what it has received, stored and dropped.");
         return app;
     }

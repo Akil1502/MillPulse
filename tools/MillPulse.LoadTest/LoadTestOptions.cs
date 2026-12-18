@@ -9,7 +9,8 @@ public sealed record LoadTestOptions(
     int RampPerSecond,
     int SlowClients,
     string? ReportPath,
-    string Title)
+    string Title,
+    string Role)
 {
     public static LoadTestOptions Parse(string[] args)
     {
@@ -28,6 +29,7 @@ public sealed record LoadTestOptions(
             Int("ramp", 50),
             Int("slow", 0),
             Get("report", "") is { Length: > 0 } report ? report : null,
-            Get("title", "Load test"));
+            Get("title", "Load test"),
+            Get("role", "manager"));
     }
 }

@@ -1,5 +1,6 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpTransportType, HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
+import { AuthService } from './auth';
 import { Alert, FloorUpdate } from './models';
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
@@ -20,6 +21,7 @@ export interface FloorHubHandlers {
 @Injectable({ providedIn: 'root' })
 export class FloorHub {
   readonly status = signal<ConnectionStatus>('connecting');
+  private readonly auth = inject(AuthService);
 
   private connection?: HubConnection;
   private retryTimer?: ReturnType<typeof setTimeout>;
@@ -69,6 +71,8 @@ export class FloorHub {
     } catch {
       // Automatic reconnect only covers connections that were once established; retry the first one ourselves.
       this.status.set('offline');
+      // A refused connection may mean the session ended, which this connection cannot tell apart; ask the API.
+      void this.auth.recheck();
       this.scheduleStart(handlers, attempt + 1);
     }
   }

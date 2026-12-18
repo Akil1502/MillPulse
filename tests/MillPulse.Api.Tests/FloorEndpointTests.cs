@@ -34,7 +34,10 @@ public sealed class FloorEndpointTests(ApiFactory factory)
     [Fact]
     public async Task Machine_catalog_sends_kinds_as_camel_case_strings()
     {
-        var json = await _client.GetStringAsync("/api/machines", TestContext.Current.CancellationToken);
+        using var gateway = factory.CreateAnonymousClient();
+        gateway.DefaultRequestHeaders.Add(Users.GatewayKeyHandler.Header, ApiFactory.GatewayKey);
+
+        var json = await gateway.GetStringAsync("/api/machines", TestContext.Current.CancellationToken);
 
         Assert.Contains("\"kind\":\"ringFrame\"", json, StringComparison.Ordinal);
         var machines = JsonSerializer.Deserialize<List<CatalogMachineDto>>(json, Json);

@@ -30,7 +30,11 @@ public sealed class Alert
     public DateTimeOffset RaisedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? AcknowledgedAt { get; set; }
+    public int? AcknowledgedById { get; set; }
+    public User? AcknowledgedBy { get; set; }
     public DateTimeOffset? EscalatedAt { get; set; }
+    public int? EscalatedById { get; set; }
+    public User? EscalatedBy { get; set; }
 
     /// <summary>Escalated because nobody acknowledged it in time, rather than by a person.</summary>
     public bool AutoEscalated { get; set; }
@@ -74,6 +78,12 @@ public sealed class WorkOrder
     public WorkOrderPriority Priority { get; set; }
     public WorkOrderStatus Status { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public int? CreatedById { get; set; }
+    public User? CreatedBy { get; set; }
     public DateTimeOffset? StartedAt { get; set; }
+    public int? StartedById { get; set; }
+    public User? StartedBy { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
+    public int? CompletedById { get; set; }
+    public User? CompletedBy { get; set; }
 }

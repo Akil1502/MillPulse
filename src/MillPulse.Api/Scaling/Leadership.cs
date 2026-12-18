@@ -16,6 +16,12 @@ public sealed class LeadershipOptions
 
     /// <summary>How long a leader that lost its connection keeps queueing readings before it gives up the lead.</summary>
     public TimeSpan UncertainFor { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// How often a leader that lost its connection tries to take the lock back: more often than followers try, so
+    /// after a database restart it usually gets it back.
+    /// </summary>
+    public TimeSpan UncertainRetry { get; init; } = TimeSpan.FromSeconds(1);
 }
 
 public enum LeaderState
@@ -92,9 +98,6 @@ public sealed partial class LeaderElection(
     /// <summary>The lock's key: any number, the same for every instance of one deployment.</summary>
     internal const long LockKey = 0x4D696C6C50756C73; // "MillPuls"
 
-    /// <summary>An uncertain leader retries this often, so it usually gets the lock back before a follower does.</summary>
-    private static readonly TimeSpan UncertainRetry = TimeSpan.FromSeconds(1);
-
     private NpgsqlDataSource? _dataSource;
     private NpgsqlConnection? _connection;
     private DateTimeOffset _uncertainSince;
@@ -148,7 +151,7 @@ public sealed partial class LeaderElection(
                 LogSteppedDown(logger, "the database has been out of reach for too long");
             }
 
-            var wait = leadership.State == LeaderState.Uncertain ? UncertainRetry : options.Value.CheckInterval;
+            var wait = leadership.State == LeaderState.Uncertain ? options.Value.UncertainRetry : options.Value.CheckInterval;
             await Task.Delay(wait, time, stoppingToken).ContinueWith(_ => { }, TaskScheduler.Default);
         }
     }

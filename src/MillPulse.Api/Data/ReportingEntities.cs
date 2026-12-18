@@ -66,6 +66,8 @@ public sealed class DowntimeEvent
     public StopCode ReportedCode { get; set; }
     public StopCode? ConfirmedCode { get; set; }
     public DateTimeOffset? ConfirmedAt { get; set; }
+    public int? ConfirmedById { get; set; }
+    public User? ConfirmedBy { get; set; }
 
     public StopCode Reason => ConfirmedCode ?? ReportedCode;
 }

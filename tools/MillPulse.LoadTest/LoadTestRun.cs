@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
@@ -55,11 +56,21 @@ public sealed class LoadTestRun(LoadTestOptions options)
     private readonly Histogram _reconnectTimes = new();
     private double _clientCores;
     private readonly List<DashboardClient> _clients = [];
+
+    /// <summary>One sign-in, shared by every dashboard and every instance (a cookie is not tied to a port).</summary>
+    private readonly CookieContainer _cookies = new();
     private readonly Dictionary<string, List<(DateTimeOffset At, Diagnostics Value)>> _instances = [];
 
     public async Task<string> RunAsync(CancellationToken cancellationToken)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        using var http = new HttpClient(new HttpClientHandler { CookieContainer = _cookies }) { Timeout = TimeSpan.FromSeconds(5) };
+        var signIn = await http.PostAsJsonAsync(new Uri(options.ApiBases[0], "api/auth/demo"), new { role = options.Role }, Json, cancellationToken);
+        if (!signIn.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException(
+                $"Could not sign in as the demo {options.Role} ({(int)signIn.StatusCode}). Are demo accounts on (Auth:Demo)?");
+        }
+
         var started = DateTimeOffset.UtcNow;
         var self = System.Diagnostics.Process.GetCurrentProcess();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -68,7 +79,7 @@ public sealed class LoadTestRun(LoadTestOptions options)
         // Ramp up so connection storms do not dominate the numbers.
         for (var i = 0; i < options.Clients && !stop.IsCancellationRequested; i++)
         {
-            var client = new DashboardClient(this, options.ApiBases, i);
+            var client = new DashboardClient(this, options.ApiBases, i, _cookies);
             _clients.Add(client);
             _ = client.StartAsync(stop.Token);
             if ((i + 1) % options.RampPerSecond == 0)
@@ -80,7 +91,7 @@ public sealed class LoadTestRun(LoadTestOptions options)
         var slow = new List<ClientWebSocket>();
         for (var i = 0; i < options.SlowClients; i++)
         {
-            slow.Add(await ConnectSlowClientAsync(options.ApiBases[i % options.ApiBases.Count], stop.Token));
+            slow.Add(await ConnectSlowClientAsync(options.ApiBases[i % options.ApiBases.Count], _cookies, stop.Token));
         }
 
         var measureFrom = DateTimeOffset.UtcNow;
@@ -162,11 +173,12 @@ public sealed class LoadTestRun(LoadTestOptions options)
         }
     }
 
-    private static async Task<ClientWebSocket> ConnectSlowClientAsync(Uri api, CancellationToken cancellationToken)
+    private static async Task<ClientWebSocket> ConnectSlowClientAsync(Uri api, CookieContainer cookies, CancellationToken cancellationToken)
     {
         // A dashboard that completes the SignalR handshake and then never reads, but keeps sending pings so the
         // server does not time it out: what a stuck tab or a client on a dead-slow link looks like to the server.
         var socket = new ClientWebSocket();
+        socket.Options.Cookies = cookies;
         var ws = new UriBuilder(new Uri(api, "hubs/floor")) { Scheme = api.Scheme == "https" ? "wss" : "ws" }.Uri;
         await socket.ConnectAsync(ws, cancellationToken);
         await socket.SendAsync(Encoding.UTF8.GetBytes("{\"protocol\":\"json\",\"version\":1}\u001e"),
@@ -255,7 +267,7 @@ public sealed class LoadTestRun(LoadTestOptions options)
     }
 
     /// <summary>One dashboard: connects like the browser does, and moves to another instance if its own goes away.</summary>
-    private sealed class DashboardClient(LoadTestRun run, IReadOnlyList<Uri> apis, int index) : IAsyncDisposable
+    private sealed class DashboardClient(LoadTestRun run, IReadOnlyList<Uri> apis, int index, CookieContainer cookies) : IAsyncDisposable
     {
         private HubConnection? _connection;
         private DateTimeOffset? _lastDelta;
@@ -284,6 +296,7 @@ public sealed class LoadTestRun(LoadTestOptions options)
                     {
                         o.SkipNegotiation = true;
                         o.Transports = HttpTransportType.WebSockets;
+                        o.Cookies = cookies;
                     })
                     .Build();
                 connection.On<Delta>("FloorDelta", delta =>

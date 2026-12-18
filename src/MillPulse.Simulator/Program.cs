@@ -11,7 +11,14 @@ builder.Services.AddSingleton(TimeProvider.System);
 
 // "https+http://api" is resolved by Aspire service discovery; outside Aspire, set Simulator:ApiBaseAddress.
 builder.Services.AddHttpClient<MachineCatalogClient>(client =>
-    client.BaseAddress = new Uri(builder.Configuration["Simulator:ApiBaseAddress"] ?? "https+http://api"));
+{
+    client.BaseAddress = new Uri(builder.Configuration["Simulator:ApiBaseAddress"] ?? "https+http://api");
+    // The API lets only the machine gateway read the machine list, and knows it by this key.
+    if (builder.Configuration["Simulator:GatewayKey"] is { Length: > 0 } key)
+    {
+        client.DefaultRequestHeaders.Add("X-Gateway-Key", key);
+    }
+});
 
 builder.Services.AddHostedService<SimulationWorker>();
 

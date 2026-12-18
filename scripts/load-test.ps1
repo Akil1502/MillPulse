@@ -33,6 +33,8 @@ $pidFile = Join-Path $logs 'pids.txt'
 New-Item -ItemType Directory -Force $logs | Out-Null
 
 $database = "Host=localhost;Port=5434;Database=millpulse_load_$Scale;Username=postgres;Password=postgres"
+# Local load testing only: demo accounts on, so the load tool can sign in as the demo manager.
+$gatewayKey = 'load-test-gateway-key'
 $parts = [ordered]@{
     broker = @{ Project = 'MillPulse.Broker'; Environment = @{ DOTNET_ENVIRONMENT = 'Production' } }
     cache = @{ Project = 'MillPulse.Cache'; Environment = @{ DOTNET_ENVIRONMENT = 'Production' } }
@@ -47,10 +49,14 @@ for ($i = 1; $i -le $Instances; $i++) {
         ConnectionStrings__redis = 'localhost:6380'
         Plant__Scale = "$Scale"
         Instance__Name = "api-$i"
+        Auth__Demo = 'true'
+        Auth__SignInsPerMinute = '1000'
+        Gateway__Key = $gatewayKey
     } }
     $apis += $url
 }
-$parts['simulator'] = @{ Project = 'MillPulse.Simulator'; Environment = @{ DOTNET_ENVIRONMENT = 'Production'; Simulator__ApiBaseAddress = $apis[0] } }
+$parts['simulator'] = @{ Project = 'MillPulse.Simulator'; Environment = @{
+    DOTNET_ENVIRONMENT = 'Production'; Simulator__ApiBaseAddress = $apis[0]; Simulator__GatewayKey = $gatewayKey } }
 
 function Stop-Started([string] $Only = '') {
     if (-not (Test-Path $pidFile)) { return }
@@ -97,7 +103,7 @@ try {
     foreach ($api in $apis) {
         $ready = $false
         for ($attempt = 0; $attempt -lt 120 -and -not $ready; $attempt++) {
-            try { Invoke-RestMethod "$api/api/diagnostics" -TimeoutSec 2 | Out-Null; $ready = $true } catch { Start-Sleep -Seconds 1 }
+            try { Invoke-RestMethod "$api/api/auth/config" -TimeoutSec 2 | Out-Null; $ready = $true } catch { Start-Sleep -Seconds 1 }
         }
         if (-not $ready) { throw "$api did not start; see $logs" }
     }

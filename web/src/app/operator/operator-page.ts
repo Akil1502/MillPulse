@@ -18,6 +18,7 @@ import { EMPTY, catchError, combineLatest, exhaustMap, fromEvent, interval, map,
 import { DowntimeApi } from '../core/downtime-api';
 import { FloorApi } from '../core/floor-api';
 import { formatClock } from '../core/format';
+import { AuthService } from '../core/auth';
 import { I18n, Lang, MessageKey } from '../core/i18n';
 import { DowntimeEvent, FloorLayout, SectionDowntime, StopCode } from '../core/models';
 
@@ -71,6 +72,9 @@ function remembered(): string | null {
 })
 export class OperatorPage {
   protected readonly i18n = inject(I18n);
+  protected readonly auth = inject(AuthService);
+  /** Maintenance staff can see the stops but not confirm reasons; the API refuses it too. */
+  protected readonly canConfirm = computed(() => this.auth.me()?.permissions.includes('confirmStops') ?? false);
   private readonly api = inject(DowntimeApi);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
@@ -218,6 +222,9 @@ export class OperatorPage {
   }
 
   protected open(stop: DowntimeEvent): void {
+    if (!this.canConfirm()) {
+      return;
+    }
     this.choosing.set(stop);
   }
 

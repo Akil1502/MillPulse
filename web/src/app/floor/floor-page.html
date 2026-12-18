@@ -34,6 +34,7 @@
       [alerts]="store.sortedAlerts()"
       [now]="store.now()"
       [timeZone]="timeZone()"
+      [canAct]="auth.can('handleAlerts')"
       (selectMachine)="store.selectedId.set($event)"
       (changed)="store.updateAlert($event)"
     />
@@ -45,7 +46,9 @@
         <li><span class="swatch stopped"></span>Breakdown</li>
         <li><span class="swatch offline"></span>Offline</li>
       </ul>
-      <mp-demo-controls [sections]="store.layout()?.sections ?? []" />
+      @if (auth.can('runScenarios')) {
+        <mp-demo-controls [sections]="store.layout()?.sections ?? []" />
+      }
     </div>
 
     <div class="workspace" [class.with-drawer]="store.selected()">
