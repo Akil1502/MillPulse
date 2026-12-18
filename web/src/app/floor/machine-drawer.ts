@@ -43,14 +43,18 @@ export class MachineDrawer {
     computation: () => null,
   });
   protected readonly busy = signal(false);
-  protected readonly canRaise = computed(() => this.orderTitle().trim().length > this.code().length + 2);
+  /** On the public demo, text one visitor types would be shown to every other, so work orders get a standard title. */
+  protected readonly publicDemo = computed(() => this.auth.me()?.publicDemo ?? false);
+  protected readonly canRaise = computed(
+    () => this.publicDemo() || this.orderTitle().trim().length > this.code().length + 2,
+  );
 
   protected async raiseWorkOrder(): Promise<void> {
     const { machine } = this.selection();
     await this.run(async () => {
       const order = await firstValueFrom(
         this.maintenance.createWorkOrder({
-          title: this.orderTitle().trim(),
+          title: this.publicDemo() ? `Check ${machine.code}` : this.orderTitle().trim(),
           machineId: machine.id,
           priority: this.orderPriority(),
         }),

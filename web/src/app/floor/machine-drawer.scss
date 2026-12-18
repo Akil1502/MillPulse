@@ -288,3 +288,14 @@ h2 {
     color: var(--stopped);
   }
 }
+
+.standard-title {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+
+  strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+}

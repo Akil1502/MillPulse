@@ -119,6 +119,22 @@ describe('MaintenancePage', () => {
     expect(column('Done').querySelectorAll('.order')).toHaveLength(2);
   });
 
+  it('on the public demo, completes a work order without asking for notes', async () => {
+    TestBed.inject(AuthService).me.set(me('maintenance', { publicDemo: true }));
+    column('In progress').querySelector<HTMLButtonElement>('button.primary')!.click();
+    await fixture.whenStable();
+
+    expect(page.querySelector('.complete textarea')).toBeNull();
+    expect(page.querySelector('.complete .hint')?.textContent).toContain('not kept on the public demo');
+    page.querySelector<HTMLButtonElement>('.complete button[type="submit"]')!.click();
+
+    http.expectOne('/api/work-orders/3/complete').flush(order(3, { status: 'done', completedAt: '2026-12-17T09:20:00Z' }));
+    await settle();
+    http.expectOne('/api/alerts?open=false&hours=24').flush([]);
+    http.expectOne('/api/maintenance/reliability?days=7').flush(report);
+    await fixture.whenStable();
+  });
+
   it('lists only machines that failed, least reliable first', () => {
     const rows = [...page.querySelectorAll('#reliability-heading ~ .scroll tbody tr')];
 

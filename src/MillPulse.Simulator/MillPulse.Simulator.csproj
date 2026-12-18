@@ -8,4 +8,8 @@
     <ProjectReference Include="..\MillPulse.Core\MillPulse.Core.csproj" />
     <ProjectReference Include="..\MillPulse.ServiceDefaults\MillPulse.ServiceDefaults.csproj" />
   </ItemGroup>
+  <!-- Container image: dotnet publish -t:PublishContainer (shared settings in Directory.Build.props). -->
+  <PropertyGroup>
+    <ContainerRepository>millpulse-simulator</ContainerRepository>
+  </PropertyGroup>
 </Project>

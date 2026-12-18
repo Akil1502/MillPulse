@@ -5,6 +5,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MillPulse.Api.Data;
 using MillPulse.Api.Downtime;
 using MillPulse.Api.Telemetry;
@@ -60,9 +61,11 @@ public static partial class WorkOrderEndpoints
     }
 
     private static async Task<Results<Created<WorkOrderDto>, NotFound<ProblemDetails>, ValidationProblem>> CreateAsync(
-        CreateWorkOrderRequest request, ClaimsPrincipal by, MillDbContext db, TimeProvider time, CancellationToken cancellationToken)
+        CreateWorkOrderRequest request, ClaimsPrincipal by, MillDbContext db, TimeProvider time, IOptions<AuthOptions> auth,
+        CancellationToken cancellationToken)
     {
         int sectionId;
+        string subject;
         if (request.MachineId is { } machineId)
         {
             var machine = await db.Machines.AsNoTracking().SingleOrDefaultAsync(m => m.Id == machineId, cancellationToken);
@@ -77,6 +80,7 @@ public static partial class WorkOrderEndpoints
             }
 
             sectionId = machine.SectionId;
+            subject = machine.Code;
         }
         else if (request.SectionCode is { } code)
         {
@@ -92,6 +96,7 @@ public static partial class WorkOrderEndpoints
             }
 
             sectionId = section.Id;
+            subject = $"{section.Name} equipment";
         }
         else
         {
@@ -101,12 +106,14 @@ public static partial class WorkOrderEndpoints
             });
         }
 
+        // On the public demo, text typed by one visitor would be shown to every other: use a standard title instead.
+        var publicDemo = by.IsPublicDemo(auth.Value);
         var order = new WorkOrder
         {
             SectionId = sectionId,
             MachineId = request.MachineId,
-            Title = request.Title.Trim(),
-            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            Title = publicDemo ? $"Check {subject}" : request.Title.Trim(),
+            Description = publicDemo || string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
             Priority = request.Priority,
             Status = WorkOrderStatus.Open,
             CreatedAt = time.GetUtcNow().ToUniversalTime(),
@@ -145,7 +152,7 @@ public static partial class WorkOrderEndpoints
 
     private static async Task<Results<Ok<WorkOrderDto>, NotFound<ProblemDetails>, Conflict<ProblemDetails>>> CompleteAsync(
         long id, CompleteWorkOrderRequest request, ClaimsPrincipal by, MillDbContext db, AlertFeed feed, ISimulatorCommandSender simulator,
-        TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
+        TimeProvider time, IOptions<AuthOptions> auth, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var order = await db.WorkOrders.SingleOrDefaultAsync(w => w.Id == id, cancellationToken);
         if (order is null)
@@ -168,7 +175,8 @@ public static partial class WorkOrderEndpoints
 
         order.CompletedAt = now;
         order.CompletedById = by.UserId();
-        order.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        // Not kept on the public demo, where every visitor would see them.
+        order.Notes = by.IsPublicDemo(auth.Value) || string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
         db.Record(by, AuditAction.WorkOrderCompleted, now, $"work order {order.Id}", order.Notes ?? order.Title);
         await db.SaveChangesAsync(cancellationToken);
         await RefreshFeedIfLinkedAsync(order, db, feed, cancellationToken);

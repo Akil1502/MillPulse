@@ -1,0 +1,56 @@
+# MillPulse from its container images: PostgreSQL, the MQTT broker, the API (which also serves the web app) and the
+# simulated floor. Needs Docker or Podman, nothing else.
+#
+#   docker compose up        then open http://localhost:8080 and pick a demo account
+#
+# The images come from GitHub's container registry, built and end-to-end tested by CI on every change to main. CI
+# runs this same file against images it has just built (MILLPULSE_IMAGE_PREFIX="" MILLPULSE_TAG=ci).
+#
+# Demo accounts are on, so anyone who can reach port 8080 can act as a manager: keep it on your own machine.
+name: millpulse
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: millpulse
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d millpulse"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - postgres:/var/lib/postgresql
+
+  broker:
+    image: ${MILLPULSE_IMAGE_PREFIX-ghcr.io/akil1502/}millpulse-broker:${MILLPULSE_TAG:-latest}
+
+  api:
+    image: ${MILLPULSE_IMAGE_PREFIX-ghcr.io/akil1502/}millpulse-api:${MILLPULSE_TAG:-latest}
+    ports:
+      - "8080:8080"
+    environment:
+      ConnectionStrings__millpulse: Host=postgres;Database=millpulse;Username=postgres;Password=postgres
+      Mqtt__Host: broker
+      Auth__Demo: "true"
+      Auth__SignInsPerMinute: ${MILLPULSE_SIGN_INS_PER_MINUTE:-10}
+      Gateway__Key: ${MILLPULSE_GATEWAY_KEY:-local-compose-gateway-key}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      broker:
+        condition: service_started
+
+  simulator:
+    image: ${MILLPULSE_IMAGE_PREFIX-ghcr.io/akil1502/}millpulse-simulator:${MILLPULSE_TAG:-latest}
+    environment:
+      Simulator__ApiBaseAddress: http://api:8080
+      Simulator__GatewayKey: ${MILLPULSE_GATEWAY_KEY:-local-compose-gateway-key}
+      Mqtt__Host: broker
+    depends_on:
+      - api
+      - broker
+
+volumes:
+  postgres:

@@ -85,6 +85,9 @@
   @if (!replay() && auth.can('handleAlerts')) {
   <form class="work-order" (submit)="$event.preventDefault(); raiseWorkOrder()">
     <h3 id="work-order-title">Raise a work order</h3>
+    @if (publicDemo()) {
+    <p class="standard-title">On the public demo it is called <strong>Check {{ selection().machine.code }}</strong>.</p>
+    } @else {
     <input
       name="title"
       aria-labelledby="work-order-title"
@@ -93,6 +96,7 @@
       [disabled]="busy()"
       (input)="orderTitle.set($any($event.target).value)"
     />
+    }
     <div class="row">
       <label>
         <span class="visually-hidden">Priority</span>

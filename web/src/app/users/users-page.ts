@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AdminApi, FieldErrors } from '../core/admin-api';
 import { AuthService } from '../core/auth';
@@ -20,6 +20,8 @@ export class UsersPage {
 
   protected readonly roles = ROLES;
   protected readonly roleLabels = ROLE_LABELS;
+  /** On the public demo anyone can be the demo manager, so the page only shows the accounts. */
+  protected readonly readOnly = computed(() => this.auth.me()?.publicDemo ?? false);
   protected readonly users = signal<UserAccount[]>([]);
   protected readonly loadError = signal<string | null>(null);
   protected readonly busyId = signal<number | null>(null);

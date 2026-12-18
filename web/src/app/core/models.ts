@@ -387,6 +387,8 @@ export interface Me {
   role: Role;
   isDemo: boolean;
   permissions: Permission[];
+  /** A demo session on the public demo: it cannot change accounts or write text other visitors would see. */
+  publicDemo: boolean;
 }
 
 export interface AuthConfig {

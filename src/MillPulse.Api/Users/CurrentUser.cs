@@ -20,4 +20,10 @@ public static class CurrentUser
 
     public static Role? Role(this ClaimsPrincipal principal) =>
         Enum.TryParse<Role>(principal.FindFirstValue(ClaimTypes.Role), out var role) ? role : null;
+
+    public static bool IsDemo(this ClaimsPrincipal principal) => principal.HasClaim(ClaimNames.Demo, "true");
+
+    /// <summary>A demo session on the public demo (<see cref="AuthOptions.PublicDemo"/>), which anyone can open.</summary>
+    public static bool IsPublicDemo(this ClaimsPrincipal principal, AuthOptions options) =>
+        options.PublicDemo && principal.IsDemo();
 }

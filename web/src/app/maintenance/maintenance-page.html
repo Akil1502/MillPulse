@@ -87,6 +87,9 @@
 
                 @if (completing() === order.id) {
                   <form class="complete" (submit)="$event.preventDefault(); complete(order)">
+                    @if (auth.me()?.publicDemo) {
+                    <p class="hint">Notes are not kept on the public demo, where every visitor would see them.</p>
+                    } @else {
                     <label [for]="'notes-' + order.id">What was done</label>
                     <textarea
                       [id]="'notes-' + order.id"
@@ -95,6 +98,7 @@
                       [value]="notes()"
                       (input)="notes.set($any($event.target).value)"
                     ></textarea>
+                    }
                     <div class="buttons">
                       <button type="submit" class="primary" [disabled]="busyId() === order.id">Mark done</button>
                       <button type="button" (click)="completing.set(null)">Cancel</button>

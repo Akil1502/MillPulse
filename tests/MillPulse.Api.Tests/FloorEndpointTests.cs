@@ -66,11 +66,16 @@ public sealed class FloorEndpointTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Health_details_are_not_exposed_outside_development()
+    [Theory]
+    [InlineData("/health")]
+    [InlineData("/alive")]
+    public async Task Health_checks_answer_the_platform_in_one_word_without_details(string path)
     {
-        var response = await _client.GetAsync("/health", TestContext.Current.CancellationToken);
+        using var anonymous = factory.CreateAnonymousClient();
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var response = await anonymous.GetAsync(path, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 }

@@ -14,7 +14,9 @@ public sealed record SignInRequest([Required, StringLength(40)] string UserName,
 public sealed record DemoSignInRequest(Role Role);
 
 /// <param name="Permissions">What this user may do; the browser shows only those actions. The API checks them anyway.</param>
-public sealed record MeDto(int Id, string UserName, string DisplayName, Role Role, bool IsDemo, IReadOnlyList<Permission> Permissions);
+/// <param name="PublicDemo">A demo session on the public demo: it cannot change accounts or write free text.</param>
+public sealed record MeDto(
+    int Id, string UserName, string DisplayName, Role Role, bool IsDemo, IReadOnlyList<Permission> Permissions, bool PublicDemo);
 
 public sealed record DemoAccountDto(Role Role, string DisplayName);
 
@@ -48,13 +50,13 @@ public static class AuthEndpoints
             .WithSummary("Signs in as the demo account of a role. Only when demo accounts are switched on.");
         auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous()
             .WithSummary("Ends the session.");
-        auth.MapGet("/me", (ClaimsPrincipal user) => TypedResults.Ok(Me(user)))
+        auth.MapGet("/me", (ClaimsPrincipal user, IOptions<AuthOptions> options) => TypedResults.Ok(Me(user, options.Value)))
             .WithSummary("The signed-in user, with what they may do.");
 
         return app;
     }
 
-    internal static MeDto Me(ClaimsPrincipal user)
+    internal static MeDto Me(ClaimsPrincipal user, AuthOptions options)
     {
         var role = user.Role() ?? Role.Operator;
         return new MeDto(
@@ -62,8 +64,9 @@ public static class AuthEndpoints
             user.Identity?.Name ?? "",
             user.DisplayName(),
             role,
-            user.HasClaim(ClaimNames.Demo, "true"),
-            [.. Permissions.Of(role).Order()]);
+            user.IsDemo(),
+            [.. Permissions.Of(role).Order()],
+            user.IsPublicDemo(options));
     }
 
     private static async Task<Ok<AuthConfigDto>> ConfigAsync(MillDbContext db, IOptions<AuthOptions> options, CancellationToken cancellationToken)
@@ -82,7 +85,8 @@ public static class AuthEndpoints
     }
 
     private static async Task<Results<Ok<MeDto>, ProblemHttpResult>> SignInAsync(
-        SignInRequest request, UserManager<User> users, SignInManager<User> signIn, MillDbContext db, TimeProvider time)
+        SignInRequest request, UserManager<User> users, SignInManager<User> signIn, MillDbContext db, TimeProvider time,
+        IOptions<AuthOptions> options)
     {
         var now = time.GetUtcNow();
         var user = await users.FindByNameAsync(request.UserName.Trim());
@@ -109,7 +113,7 @@ public static class AuthEndpoints
             return Refused();
         }
 
-        return TypedResults.Ok(await CompleteSignInAsync(user, signIn, db, now, null));
+        return TypedResults.Ok(await CompleteSignInAsync(user, signIn, db, options.Value, now, null));
     }
 
     private static async Task<Results<Ok<MeDto>, NotFound>> DemoSignInAsync(
@@ -126,17 +130,18 @@ public static class AuthEndpoints
             return TypedResults.NotFound();
         }
 
-        return TypedResults.Ok(await CompleteSignInAsync(user, signIn, db, time.GetUtcNow(), "Demo account"));
+        return TypedResults.Ok(await CompleteSignInAsync(user, signIn, db, options.Value, time.GetUtcNow(), "Demo account"));
     }
 
-    private static async Task<MeDto> CompleteSignInAsync(User user, SignInManager<User> signIn, MillDbContext db, DateTimeOffset now, string? details)
+    private static async Task<MeDto> CompleteSignInAsync(
+        User user, SignInManager<User> signIn, MillDbContext db, AuthOptions options, DateTimeOffset now, string? details)
     {
         // A session cookie: closing the browser ends it, and it lasts at most 12 hours (a shift and some overlap).
         await signIn.SignInAsync(user, isPersistent: false);
         user.LastSignInAt = now.ToUniversalTime();
         db.Record(user.Id, AuditAction.SignedIn, now, user.UserName, details);
         await db.SaveChangesAsync();
-        return Me(await signIn.CreateUserPrincipalAsync(user));
+        return Me(await signIn.CreateUserPrincipalAsync(user), options);
     }
 
     private static async Task<NoContent> SignOutAsync(ClaimsPrincipal user, SignInManager<User> signIn, MillDbContext db, TimeProvider time)

@@ -9,4 +9,14 @@
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
+
+  <!--
+    Container images, built by the .NET SDK (dotnet publish -t:PublishContainer) with no Dockerfile and no Docker:
+    Ubuntu "chiseled" bases have no shell or package manager and run as a non-root user. "extra" adds the ICU and
+    time zone data that plant time (Asia/Kolkata) needs.
+  -->
+  <PropertyGroup>
+    <ContainerFamily>noble-chiseled-extra</ContainerFamily>
+    <RepositoryUrl>https://github.com/Akil1502/MillPulse</RepositoryUrl>
+  </PropertyGroup>
 </Project>

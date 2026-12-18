@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MillPulse.Api.Data;
 using MillPulse.Api.Downtime;
 using MillPulse.Core.Users;
@@ -34,12 +35,29 @@ public static class UserEndpoints
             .RequireRateLimiting(DowntimeEndpoints.RateLimitPolicy);
 
         users.MapGet("/", ListAsync).WithSummary("Every account, by role.");
-        users.MapPost("/", CreateAsync).WithSummary("Creates an account.");
-        users.MapPut("/{id:int}/role", ChangeRoleAsync).WithSummary("Changes someone's role; their session ends.");
-        users.MapPost("/{id:int}/deactivate", DeactivateAsync).WithSummary("Stops someone signing in; their session ends within a minute.");
-        users.MapPost("/{id:int}/reactivate", ReactivateAsync).WithSummary("Lets a deactivated account sign in again.");
+
+        // On the public demo anyone can be the demo manager, so a demo session there may look but not change.
+        var changes = users.MapGroup("").AddEndpointFilter(NotOnPublicDemoAsync);
+        changes.MapPost("/", CreateAsync).WithSummary("Creates an account.");
+        changes.MapPut("/{id:int}/role", ChangeRoleAsync).WithSummary("Changes someone's role; their session ends.");
+        changes.MapPost("/{id:int}/deactivate", DeactivateAsync).WithSummary("Stops someone signing in; their session ends within a minute.");
+        changes.MapPost("/{id:int}/reactivate", ReactivateAsync).WithSummary("Lets a deactivated account sign in again.");
 
         return app;
+    }
+
+    private static async ValueTask<object?> NotOnPublicDemoAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var options = context.HttpContext.RequestServices.GetRequiredService<IOptions<AuthOptions>>().Value;
+        if (context.HttpContext.User.IsPublicDemo(options))
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Not on the public demo",
+                detail: "Anyone can use the demo accounts, so on the public demo they can look at accounts but not change them.");
+        }
+
+        return await next(context);
     }
 
     private static async Task<Ok<List<UserDto>>> ListAsync(MillDbContext db, CancellationToken cancellationToken) =>

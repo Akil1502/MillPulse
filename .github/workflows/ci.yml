@@ -1,0 +1,166 @@
+# Every push and pull request: the .NET and Angular tests, then end-to-end tests in a real browser against the
+# container images, started with compose.yaml exactly as anyone would run them. On main, the images that passed are
+# published to GitHub's container registry, where the Azure deployment pulls them from.
+name: CI
+
+on:
+  push:
+    branches: [main, "phase-*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  dotnet:
+    name: .NET build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: millpulse_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      MILLPULSE_TEST_DB: Host=localhost;Port=5432;Database=millpulse_test;Username=postgres;Password=postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: dotnet build MillPulse.slnx -c Release
+      - name: Test (unit tests, and the API against PostgreSQL)
+        run: dotnet test --solution MillPulse.slnx -c Release --no-build
+
+  web:
+    name: Angular tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  infra:
+    name: Azure templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compile and lint the Bicep
+        run: |
+          az bicep install
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep lint --file infra/main.bicep
+
+  e2e:
+    name: End-to-end tests on the container images
+    # Images are published only when every other check has passed too.
+    needs: [dotnet, web, infra]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # compose.yaml then uses the images built below rather than the published ones.
+      MILLPULSE_IMAGE_PREFIX: ""
+      MILLPULSE_TAG: ci
+      MILLPULSE_GATEWAY_KEY: ci-${{ github.run_id }}
+      # The tests sign in a dozen times a minute from one address.
+      MILLPULSE_SIGN_INS_PER_MINUTE: "1000"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            e2e/package-lock.json
+
+      - name: Build the container images (no Dockerfiles; the .NET SDK builds them)
+        run: |
+          for project in Api Broker Simulator; do
+            dotnet publish "src/MillPulse.$project" -c Release --os linux --arch x64 \
+              -t:PublishContainer -p:ContainerImageTags=ci
+          done
+          docker image ls 'millpulse-*'
+
+      - name: Start MillPulse from the images
+        run: |
+          docker compose up --detach --wait
+          for attempt in $(seq 1 60); do
+            curl --silent --fail http://localhost:8080/health && break
+            sleep 2
+          done
+          curl --silent --fail --show-error http://localhost:8080/health
+
+      - name: Install Playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        working-directory: e2e
+        run: npx playwright test
+
+      - name: Collect the services' logs
+        if: failure()
+        run: docker compose logs --no-color > compose-logs.txt
+
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: e2e-results
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+            compose-logs.txt
+          retention-days: 7
+
+      - name: Publish the tested images
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          for image in api broker simulator; do
+            for tag in "sha-${GITHUB_SHA::7}" latest; do
+              docker tag "millpulse-$image:ci" "ghcr.io/$owner/millpulse-$image:$tag"
+              docker push "ghcr.io/$owner/millpulse-$image:$tag"
+            done
+          done

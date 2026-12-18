@@ -51,7 +51,8 @@ public sealed class AuthTests(ApiFactory factory) : IAsyncLifetime
             .Order()
             .ToList();
 
-        Assert.Equal(["/api/auth/config", "/api/auth/demo", "/api/auth/sign-in", "/api/auth/sign-out"], open);
+        // Health checks for the container platform's probes, and the four sign-in endpoints.
+        Assert.Equal(["/alive", "/api/auth/config", "/api/auth/demo", "/api/auth/sign-in", "/api/auth/sign-out", "/health"], open);
     }
 
     [Theory]
