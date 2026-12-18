@@ -56,7 +56,7 @@ public sealed partial class SimulationWorker(
             while (_commands.TryDequeue(out var command))
             {
                 var affected = floor.Apply(command);
-                LogCommandApplied(command.Type, command.SectionCode ?? "all", affected);
+                LogCommandApplied(command.Type, command.SectionCode ?? (command.MachineId > 0 ? $"machine {command.MachineId}" : "all"), affected);
             }
 
             var now = time.GetUtcNow();
@@ -183,8 +183,8 @@ public sealed partial class SimulationWorker(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Publishing telemetry failed: {Reason}")]
     private partial void LogPublishFailed(string reason);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Applied {Command} to {Section}: {Affected} machines affected")]
-    private partial void LogCommandApplied(SimulatorCommandType command, string section, int affected);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Applied {Command} to {Target}: {Affected} machines affected")]
+    private partial void LogCommandApplied(SimulatorCommandType command, string target, int affected);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ignored a malformed simulator command: {Reason}")]
     private partial void LogBadCommand(string reason);

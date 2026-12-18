@@ -6,10 +6,12 @@ using Microsoft.Extensions.Options;
 using MillPulse.Api.Data;
 using MillPulse.Api.Downtime;
 using MillPulse.Api.Floor;
+using MillPulse.Api.Maintenance;
 using MillPulse.Api.Plant;
 using MillPulse.Api.Reporting;
 using MillPulse.Api.Scenarios;
 using MillPulse.Api.Telemetry;
+using MillPulse.Core.Alerts;
 using MillPulse.Core.Downtime;
 using MillPulse.Core.Live;
 using MillPulse.Core.Shifts;
@@ -31,6 +33,7 @@ builder.Services.Configure<IngestionOptions>(builder.Configuration.GetSection(In
 builder.Services.Configure<RealtimeOptions>(builder.Configuration.GetSection(RealtimeOptions.Section));
 builder.Services.Configure<RollupOptions>(builder.Configuration.GetSection(RollupOptions.Section));
 builder.Services.Configure<DowntimeOptions>(builder.Configuration.GetSection(DowntimeOptions.Section));
+builder.Services.Configure<AlertOptions>(builder.Configuration.GetSection(AlertOptions.Section));
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new ShiftCalendar(
@@ -54,6 +57,15 @@ builder.Services.AddScoped<ShiftReportService>();
 if (builder.Configuration.GetValue($"{RollupOptions.Section}:{nameof(RollupOptions.Enabled)}", true))
 {
     builder.Services.AddHostedService<RollupService>();
+}
+
+// Alerts: rules evaluated against the live floor every few seconds, open alerts pushed to browsers.
+builder.Services.AddSingleton(new AlertEngine());
+builder.Services.AddSingleton<AlertFeed>();
+builder.Services.AddSingleton<AlertService>();
+if (builder.Configuration.GetValue($"{AlertOptions.Section}:{nameof(AlertOptions.Enabled)}", true))
+{
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<AlertService>());
 }
 
 if (builder.Configuration.GetValue($"{MqttOptions.Section}:{nameof(MqttOptions.Enabled)}", true))
@@ -108,6 +120,9 @@ app.MapFloorEndpoints();
 app.MapScenarioEndpoints();
 app.MapReportEndpoints();
 app.MapDowntimeEndpoints();
+app.MapAlertEndpoints();
+app.MapWorkOrderEndpoints();
+app.MapReliabilityEndpoints();
 app.MapHub<FloorHub>(FloorHub.Path);
 
 app.Run();

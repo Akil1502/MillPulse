@@ -64,4 +64,46 @@
   <p class="rated">
     Rated {{ ratedSpeed() }} {{ selection().section.speedUnit }} · {{ ratedOutput() }} kg/h
   </p>
+
+  @if (alerts().length > 0) {
+    <section class="machine-alerts" aria-labelledby="machine-alerts-title">
+      <h3 id="machine-alerts-title">Open alerts</h3>
+      <ul>
+        @for (alert of alerts(); track alert.id) {
+          <li [attr.data-severity]="alert.severity">
+            <strong>{{ titles[alert.rule] }}.</strong> {{ alert.message }}
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  <form class="work-order" (submit)="$event.preventDefault(); raiseWorkOrder()">
+    <h3 id="work-order-title">Raise a work order</h3>
+    <input
+      name="title"
+      aria-labelledby="work-order-title"
+      maxlength="120"
+      [value]="orderTitle()"
+      [disabled]="busy()"
+      (input)="orderTitle.set($any($event.target).value)"
+    />
+    <div class="row">
+      <label>
+        <span class="visually-hidden">Priority</span>
+        <select name="priority" [disabled]="busy()" (change)="orderPriority.set($any($event.target).value)">
+          <option value="normal" [selected]="orderPriority() === 'normal'">Normal priority</option>
+          <option value="urgent" [selected]="orderPriority() === 'urgent'">Urgent</option>
+        </select>
+      </label>
+      <button type="submit" class="primary" [disabled]="busy() || !canRaise()">Raise</button>
+    </div>
+  </form>
+
+  <button type="button" class="demo" [disabled]="busy()" (click)="overheat()">
+    <span class="badge">Demo</span> Give this motor a fault
+  </button>
+  @if (message(); as m) {
+    <p class="message" [class.error]="m.error" role="status">{{ m.text }}</p>
+  }
 </aside>

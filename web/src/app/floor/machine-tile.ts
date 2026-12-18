@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { formatPercent, machineNumber } from '../core/format';
-import { MachineLayout, MachineSnapshot, STATE_LABELS, STOP_REASONS } from '../core/models';
+import { ALERT_TITLES, Alert, MachineLayout, MachineSnapshot, STATE_LABELS, STOP_REASONS } from '../core/models';
 
 /**
  * One machine on the floor map. Colour shows the state, and a pattern backs it up for colour-blind users:
@@ -22,6 +22,9 @@ import { MachineLayout, MachineSnapshot, STATE_LABELS, STOP_REASONS } from '../c
     >
       <span class="number">{{ number() }}</span>
       <span class="efficiency" [style.width.%]="efficiencyWidth()"></span>
+      @if (alert(); as a) {
+        <span class="flag" [attr.data-severity]="a.severity" aria-hidden="true"></span>
+      }
     </button>
   `,
   styles: `
@@ -72,6 +75,28 @@ import { MachineLayout, MachineSnapshot, STATE_LABELS, STOP_REASONS } from '../c
       border: 1px dashed var(--offline);
       color: var(--muted);
     }
+    /* A folded corner: a shape of its own, clear of the number, with a dark edge so it shows on any tile colour. */
+    .flag,
+    .flag::after {
+      position: absolute;
+      top: 0;
+      right: 0;
+      clip-path: polygon(0 0, 100% 0, 100% 100%);
+    }
+    .flag {
+      width: 14px;
+      height: 14px;
+      background: var(--bg);
+    }
+    .flag::after {
+      content: '';
+      width: 11px;
+      height: 11px;
+      background: var(--idle);
+    }
+    .flag[data-severity='critical']::after {
+      background: var(--stopped);
+    }
     .efficiency {
       position: absolute;
       left: 0;
@@ -101,6 +126,8 @@ export class MachineTile {
   readonly machine = input.required<MachineLayout>();
   readonly live = input<MachineSnapshot>();
   readonly selected = input(false);
+  /** The machine's most severe open alert. */
+  readonly alert = input<Alert>();
   readonly pick = output<number>();
 
   protected readonly state = computed(() => this.live()?.state ?? 'offline');
@@ -108,6 +135,12 @@ export class MachineTile {
   protected readonly efficiencyWidth = computed(() => Math.min(100, (this.live()?.efficiency ?? 0) * 100));
 
   protected readonly label = computed(() => {
+    const alert = this.alert();
+    const suffix = alert ? `; ${alert.severity} alert: ${ALERT_TITLES[alert.rule].toLowerCase()}` : '';
+    return this.stateLabel() + suffix;
+  });
+
+  private readonly stateLabel = computed(() => {
     const live = this.live();
     const code = this.machine().code;
     if (!live || live.state === 'offline') {

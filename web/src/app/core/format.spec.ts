@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatClock, formatDuration, formatInteger, formatPercent, machineNumber } from './format';
+import { formatAge, formatClock, formatDuration, formatInteger, formatPercent, machineNumber } from './format';
 
 describe('format', () => {
   it('groups digits the Indian way', () => {
@@ -26,5 +26,11 @@ describe('format', () => {
 
   it('takes the number from a machine code', () => {
     expect(machineNumber('RA-07')).toBe('07');
+  });
+
+  it('says how long ago something happened, coarsely', () => {
+    expect(formatAge(20_000)).toBe('just now');
+    expect(formatAge(4 * 60_000 + 59_000)).toBe('4 min ago');
+    expect(formatAge(125 * 60_000)).toBe('2 h 05 min ago');
   });
 });

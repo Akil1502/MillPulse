@@ -25,6 +25,14 @@
   } @else {
     <mp-kpi-strip [totals]="store.totals()" [machineCount]="store.machineCount()" />
 
+    <mp-alert-feed
+      [alerts]="store.sortedAlerts()"
+      [now]="store.now()"
+      [timeZone]="timeZone()"
+      (selectMachine)="store.selectedId.set($event)"
+      (changed)="store.updateAlert($event)"
+    />
+
     <div class="toolbar">
       <ul class="legend" aria-label="Legend">
         <li><span class="swatch running"></span>Running</li>
@@ -53,6 +61,7 @@
         <mp-machine-drawer
           [selection]="selection"
           [history]="store.selectedHistory()"
+          [alerts]="store.selectedAlerts()"
           [now]="store.now()"
           (closed)="store.select(null)"
         />

@@ -61,4 +61,56 @@ public sealed class SimulatedFloorTests
 
         Assert.DoesNotContain(readings, r => r.Message.StopCode == StopCode.PowerFailure);
     }
+
+    [Fact]
+    public void A_humidity_drift_moves_one_section_and_ends_by_itself()
+    {
+        var floor = CreateFloor();
+
+        var affected = floor.Apply(new SimulatorCommand(SimulatorCommandType.HumidityDrift, "RA", DurationSeconds: 120, Amount: 15));
+        for (var i = 0; i < 90; i++)
+        {
+            floor.Step(Now.AddSeconds(i), TimeSpan.FromSeconds(1));
+        }
+
+        Assert.Equal(60, affected);
+        Assert.InRange(floor.ClimateFor("RA").HumidityPct, 66, 72);
+        Assert.InRange(floor.ClimateFor("RB").HumidityPct, 52, 58);
+
+        for (var i = 90; i < 400; i++)
+        {
+            floor.Step(Now.AddSeconds(i), TimeSpan.FromSeconds(1));
+        }
+
+        Assert.False(floor.ClimateFor("RA").Drifting);
+        Assert.InRange(floor.ClimateFor("RA").HumidityPct, 52, 58);
+    }
+
+    [Fact]
+    public void Restore_all_also_ends_humidity_drifts()
+    {
+        var floor = CreateFloor();
+        floor.Apply(new SimulatorCommand(SimulatorCommandType.HumidityDrift, "AC", DurationSeconds: 600, Amount: -12));
+
+        floor.Apply(new SimulatorCommand(SimulatorCommandType.RestoreAll));
+
+        Assert.False(floor.ClimateFor("AC").Drifting);
+        Assert.Equal(floor.ClimateFor("AC").NormalHumidityPct, floor.ClimateFor("AC").TargetHumidityPct);
+    }
+
+    [Fact]
+    public void Overheat_and_repair_reach_only_the_chosen_machine()
+    {
+        var floor = CreateFloor();
+
+        Assert.Equal(1, floor.Apply(new SimulatorCommand(SimulatorCommandType.Overheat, MachineId: 7)));
+        Assert.Equal(0, floor.Apply(new SimulatorCommand(SimulatorCommandType.Overheat, MachineId: 7)));
+        Assert.Equal(0, floor.Apply(new SimulatorCommand(SimulatorCommandType.Overheat, MachineId: 9_999)));
+
+        Assert.True(floor.SimulatorFor(7).HasFault);
+        Assert.False(floor.SimulatorFor(8).HasFault);
+        Assert.Equal(1, floor.Apply(new SimulatorCommand(SimulatorCommandType.Repair, MachineId: 7)));
+        Assert.False(floor.SimulatorFor(7).HasFault);
+        Assert.Equal(0, floor.Apply(new SimulatorCommand(SimulatorCommandType.Repair, MachineId: 7)));
+    }
 }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Downtime;
+using MillPulse.Core.Alerts;
 using MillPulse.Core.Downtime;
 using MillPulse.Core.Live;
 using MillPulse.Core.Telemetry;
@@ -21,6 +22,7 @@ public sealed partial class MqttBridge(
     LiveFloorState floor,
     StopTracker stops,
     DowntimeRecorder downtime,
+    AlertEngine alerts,
     ILogger<MqttBridge> logger) : BackgroundService, ISimulatorCommandSender, IHealthCheck
 {
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(2);
@@ -128,6 +130,7 @@ public sealed partial class MqttBridge(
             foreach (var transition in stops.Observe(message))
             {
                 downtime.Post(transition);
+                alerts.ObserveStop(transition);
             }
 
             pipeline.Enqueue(message);

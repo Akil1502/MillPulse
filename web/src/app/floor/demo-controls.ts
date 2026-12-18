@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { FloorApi } from '../core/floor-api';
@@ -10,26 +10,34 @@ import { SectionLayout } from '../core/models';
   imports: [FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <form class="demo" (submit)="$event.preventDefault(); cutPower()">
-      <p class="title"><span class="badge">Demo</span> Cut the power</p>
+    <form class="demo" (submit)="$event.preventDefault(); start()">
+      <p class="title"><span class="badge">Demo</span></p>
+      <label>
+        <span class="visually-hidden">Scenario</span>
+        <select name="scenario" [ngModel]="scenario()" (ngModelChange)="pickScenario($event)" [disabled]="busy()">
+          <option value="power">Cut the power</option>
+          <option value="humid">Humidity too high</option>
+          <option value="dry">Humidity too low</option>
+        </select>
+      </label>
       <label>
         <span class="visually-hidden">Section</span>
         <select name="section" [(ngModel)]="sectionCode" [disabled]="busy()">
           @for (section of sections(); track section.code) {
-            <option [value]="section.code">{{ section.name }}</option>
+            <option [value]="section.code">in {{ section.name }}</option>
           }
         </select>
       </label>
       <label>
         <span class="visually-hidden">For how long</span>
-        <select name="duration" [(ngModel)]="durationSeconds" [disabled]="busy()">
-          <option [ngValue]="30">for 30 s</option>
-          <option [ngValue]="60">for 1 min</option>
-          <option [ngValue]="120">for 2 min</option>
+        <select name="duration" [ngModel]="durationSeconds()" (ngModelChange)="durationSeconds.set($event)" [disabled]="busy()">
+          @for (option of durations(); track option.seconds) {
+            <option [ngValue]="option.seconds">{{ option.label }}</option>
+          }
         </select>
       </label>
-      <button type="submit" class="danger" [disabled]="busy() || !sectionCode">Cut power</button>
-      <button type="button" class="quiet" [disabled]="busy()" (click)="restore()">Restore</button>
+      <button type="submit" class="danger" [disabled]="busy() || !sectionCode">Start</button>
+      <button type="button" class="quiet" [disabled]="busy()" (click)="restore()">Back to normal</button>
       <p class="message" [class.error]="isError()" aria-live="polite">{{ message() }}</p>
     </form>
   `,
@@ -106,13 +114,39 @@ export class DemoControls {
   readonly sections = input<SectionLayout[]>([]);
 
   protected sectionCode = 'RA';
-  protected durationSeconds = 60;
+  protected readonly scenario = signal<'power' | 'humid' | 'dry'>('power');
+  protected readonly durations = computed(() =>
+    this.scenario() === 'power'
+      ? [
+          { seconds: 30, label: 'for 30 s' },
+          { seconds: 60, label: 'for 1 min' },
+          { seconds: 120, label: 'for 2 min' },
+        ]
+      : [
+          { seconds: 300, label: 'for 5 min' },
+          { seconds: 600, label: 'for 10 min' },
+          { seconds: 900, label: 'for 15 min' },
+        ],
+  );
+  protected readonly durationSeconds = signal(60);
   protected readonly busy = signal(false);
   protected readonly message = signal('');
   protected readonly isError = signal(false);
 
-  protected cutPower(): Promise<void> {
-    return this.run(() => this.api.cutPower(this.sectionCode, this.durationSeconds));
+  protected pickScenario(scenario: 'power' | 'humid' | 'dry'): void {
+    this.scenario.set(scenario);
+    this.durationSeconds.set(scenario === 'power' ? 60 : 600);
+  }
+
+  protected start(): Promise<void> {
+    const scenario = this.scenario();
+    if (scenario === 'power') {
+      return this.run(() => this.api.cutPower(this.sectionCode, this.durationSeconds()));
+    }
+    // About 15 points either way: enough for a humidity alert in a minute and an end-breaks alert a few minutes later.
+    return this.run(() =>
+      this.api.driftHumidity(this.sectionCode, scenario === 'humid' ? 15 : -15, this.durationSeconds()),
+    );
   }
 
   protected restore(): Promise<void> {

@@ -1,0 +1,211 @@
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>Maintenance</h1>
+      <p class="sub">Work orders, machine reliability and alerts</p>
+    </div>
+    <div class="period" role="group" aria-label="Period">
+      @for (option of [1, 7, 30]; track option) {
+        <button type="button" [attr.aria-pressed]="days() === option" (click)="setDays(option)">
+          {{ option === 1 ? 'Last day' : 'Last ' + option + ' days' }}
+        </button>
+      }
+    </div>
+  </header>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (report(); as r) {
+    <section class="tiles" aria-label="Maintenance figures">
+      <div class="tile">
+        <p class="label">Open work orders</p>
+        <p class="value">{{ r.openWorkOrders }}</p>
+      </div>
+      <div class="tile">
+        <p class="label">Equipment failures</p>
+        <p class="value">{{ r.failures }}</p>
+        <p class="note">mechanical and electrical</p>
+      </div>
+      <div class="tile">
+        <p class="label">MTBF</p>
+        <p class="value">{{ hours(r.mtbfHours) }}<small> h</small></p>
+        <p class="note">running hours per failure</p>
+      </div>
+      <div class="tile">
+        <p class="label">MTTR</p>
+        <p class="value">{{ hours(r.mttrMinutes) }}<small> min</small></p>
+        <p class="note">average repair</p>
+      </div>
+      <div class="tile">
+        <p class="label">Alerts raised</p>
+        <p class="value">{{ r.alertsRaised }}</p>
+      </div>
+      <div class="tile">
+        <p class="label">Time to acknowledge</p>
+        <p class="value">{{ hours(r.meanMinutesToAcknowledge) }}<small> min</small></p>
+        <p class="note">average</p>
+      </div>
+    </section>
+  }
+
+  <section aria-labelledby="orders-heading">
+    <h2 id="orders-heading">Work orders</h2>
+    <div class="board">
+      @for (column of columns(); track column.status) {
+        <section class="column" [attr.aria-label]="column.label + ' work orders'">
+          <h3>{{ column.label }} <span class="n">{{ column.orders.length }}</span></h3>
+          <ul>
+            @for (order of column.orders; track order.id) {
+              <li class="order" [class.urgent]="order.priority === 'urgent'">
+                <p class="top">
+                  <span class="id">#{{ order.id }}</span>
+                  @if (order.priority === 'urgent') {
+                    <span class="priority">Urgent</span>
+                  }
+                  <span class="when">{{ age(order.createdAt) }}</span>
+                </p>
+                <p class="title">{{ order.title }}</p>
+                @if (order.description) {
+                  <p class="desc">{{ order.description }}</p>
+                }
+                @if (order.alertRule) {
+                  <p class="from">From alert: {{ titles[order.alertRule] }}</p>
+                }
+                @if (order.status === 'done') {
+                  <p class="done">
+                    Done in {{ turnaround(order) }}@if (order.notes) {: {{ order.notes }}}
+                  </p>
+                }
+
+                @if (completing() === order.id) {
+                  <form class="complete" (submit)="$event.preventDefault(); complete(order)">
+                    <label [for]="'notes-' + order.id">What was done</label>
+                    <textarea
+                      [id]="'notes-' + order.id"
+                      rows="2"
+                      maxlength="500"
+                      [value]="notes()"
+                      (input)="notes.set($any($event.target).value)"
+                    ></textarea>
+                    <div class="buttons">
+                      <button type="submit" class="primary" [disabled]="busyId() === order.id">Mark done</button>
+                      <button type="button" (click)="completing.set(null)">Cancel</button>
+                    </div>
+                  </form>
+                } @else if (order.status === 'open') {
+                  <button type="button" [disabled]="busyId() === order.id" (click)="start(order)">Start work</button>
+                } @else if (order.status === 'inProgress') {
+                  <button type="button" class="primary" (click)="openCompletion(order)">Complete</button>
+                }
+                @if (actionError()?.id === order.id) {
+                  <p class="action-error" role="alert">{{ actionError()!.message }}</p>
+                }
+              </li>
+            } @empty {
+              <li class="none">None</li>
+            }
+          </ul>
+        </section>
+      }
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="reliability-heading">
+    <h2 id="reliability-heading">Least reliable machines</h2>
+    <p class="hint">
+      Failures are mechanical and electrical stops, by the reason operators confirmed. MTBF is running hours per failure;
+      MTTR is how long the failures that have ended took to fix.
+    </p>
+    @if (machines().length === 0) {
+      <p class="muted">No equipment failures in this period.</p>
+    } @else {
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Machine</th>
+              <th scope="col">Failures</th>
+              <th scope="col">Running (h)</th>
+              <th scope="col" class="bar-col">MTBF (h)</th>
+              <th scope="col">MTTR (min)</th>
+              <th scope="col">Open work orders</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (machine of machines(); track machine.id) {
+              <tr>
+                <th scope="row" class="mono">{{ machine.code }}</th>
+                <td>{{ machine.failures }}</td>
+                <td>{{ hours(machine.runHours) }}</td>
+                <td class="bar-col">
+                  <div class="cell">
+                    <span class="bar"><span class="fill" [style.width.%]="mtbfWidth(machine)"></span></span>
+                    <span>{{ hours(machine.mtbfHours) }}</span>
+                  </div>
+                </td>
+                <td>{{ hours(machine.mttrMinutes) }}</td>
+                <td>{{ machine.openWorkOrders || '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (machinesWithFailures() > machines().length || showAllMachines()) {
+        <button type="button" class="more" (click)="showAllMachines.set(!showAllMachines())">
+          {{ showAllMachines() ? 'Show fewer' : 'Show all ' + machinesWithFailures() }}
+        </button>
+      }
+    }
+  </section>
+
+  <section class="card" aria-labelledby="alerts-heading">
+    <h2 id="alerts-heading">Alerts, last 24 hours</h2>
+    @if (alerts().length === 0) {
+      <p class="muted">No alerts in the last 24 hours.</p>
+    } @else {
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Raised</th>
+              <th scope="col">Where</th>
+              <th scope="col">Alert</th>
+              <th scope="col">Acknowledged after</th>
+              <th scope="col">Status</th>
+              <th scope="col">Work order</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (alert of alerts(); track alert.id) {
+              <tr [attr.data-severity]="alert.severity">
+                <td class="text">{{ clock(alert.raisedAt) }}</td>
+                <th scope="row" class="mono">{{ subject(alert) }}</th>
+                <td class="text">
+                  <span class="sev" [attr.data-severity]="alert.severity">{{ severities[alert.severity] }}</span>
+                  {{ titles[alert.rule] }}
+                  @if (alert.escalatedAt) {
+                    <span class="tag">escalated</span>
+                  }
+                </td>
+                <td>{{ after(alert.raisedAt, alert.acknowledgedAt) }}</td>
+                <td class="text">
+                  {{ alert.resolvedAt ? 'Cleared after ' + after(alert.raisedAt, alert.resolvedAt) : 'Open' }}
+                </td>
+                <td>
+                  @if (alert.workOrderId !== null) {
+                    #{{ alert.workOrderId }} · {{ statuses[alert.workOrderStatus ?? 'open'] }}
+                  } @else {
+                    —
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    <p class="hint">Open alerts are on the <a routerLink="/">live floor</a>, where they can be acknowledged and escalated.</p>
+  </section>
+</div>

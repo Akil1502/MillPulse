@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject } from '@angular/core';
 import { formatClock, formatDuration } from '../core/format';
+import { AlertFeed } from './alert-feed';
 import { DemoControls } from './demo-controls';
 import { FloorStore } from './floor-store';
 import { KpiStrip } from './kpi-strip';
@@ -9,7 +10,7 @@ import { SectionPanel } from './section-panel';
 /** The live floor: every machine of the mill, updating in real time. */
 @Component({
   selector: 'mp-floor-page',
-  imports: [KpiStrip, SectionPanel, MachineDrawer, DemoControls],
+  imports: [KpiStrip, AlertFeed, SectionPanel, MachineDrawer, DemoControls],
   providers: [FloorStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './floor-page.html',
@@ -18,7 +19,7 @@ import { SectionPanel } from './section-panel';
 export class FloorPage implements OnInit {
   protected readonly store = inject(FloorStore);
 
-  private readonly timeZone = computed(() => this.store.layout()?.timeZone ?? 'Asia/Kolkata');
+  protected readonly timeZone = computed(() => this.store.layout()?.timeZone ?? 'Asia/Kolkata');
 
   protected readonly clock = computed(() => formatClock(new Date(this.store.now()), this.timeZone()));
 

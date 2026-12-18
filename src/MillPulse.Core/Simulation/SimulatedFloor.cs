@@ -43,7 +43,7 @@ public sealed class SimulatedFloor
     {
         foreach (var climate in _climates.Values)
         {
-            climate.Step();
+            climate.Step(dt);
         }
 
         var readings = new List<TopicReading>(_units.Count);
@@ -82,7 +82,31 @@ public sealed class SimulatedFloor
                     restored++;
                 }
 
+                foreach (var (code, climate) in _climates.Where(c => c.Value.Drifting))
+                {
+                    climate.EndDrift();
+                    restored += _units.Count(u => u.Machine.SectionCode == code);
+                }
+
                 return restored;
+
+            case SimulatorCommandType.Overheat:
+                return _units.FirstOrDefault(u => u.Machine.Id == command.MachineId)?.Simulator.StartFault() == true ? 1 : 0;
+
+            case SimulatorCommandType.Repair:
+                return _units.FirstOrDefault(u => u.Machine.Id == command.MachineId)?.Simulator
+                    .Repair(TimeSpan.FromSeconds(2 + _rng.NextDouble() * 3)) == true ? 1 : 0;
+
+            case SimulatorCommandType.HumidityDrift:
+                if (command.SectionCode is null || !_climates.TryGetValue(command.SectionCode, out var drifting))
+                {
+                    return 0;
+                }
+
+                drifting.Drift(
+                    Math.Clamp(command.Amount, -30, 30),
+                    TimeSpan.FromSeconds(Math.Clamp(command.DurationSeconds, 1, 3_600)));
+                return _units.Count(u => u.Machine.SectionCode == command.SectionCode);
 
             default:
                 return 0;
@@ -90,6 +114,8 @@ public sealed class SimulatedFloor
     }
 
     public MachineSimulator SimulatorFor(int machineId) => _units.First(u => u.Machine.Id == machineId).Simulator;
+
+    public SectionClimate ClimateFor(string sectionCode) => _climates[sectionCode];
 
     private sealed record Unit(SimulatedMachine Machine, MachineSimulator Simulator, string Topic);
 }

@@ -50,6 +50,8 @@ nav {
   gap: 4px;
   min-width: 0;
   overflow-x: auto;
+  // The cut-off last link shows there is more; a scrollbar under the links would only add clutter.
+  scrollbar-width: none;
 
   a {
     padding: 6px 12px;

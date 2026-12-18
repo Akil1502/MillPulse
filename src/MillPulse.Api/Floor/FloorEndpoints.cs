@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Data;
+using MillPulse.Api.Maintenance;
 using MillPulse.Api.Plant;
 using MillPulse.Core.Floor;
 using MillPulse.Core.Live;
@@ -17,7 +18,8 @@ public static class FloorEndpoints
             .WithName("GetFloorLayout")
             .WithSummary("The floor layout: sections in process order and their machines, with ratings.");
 
-        group.MapGet("/floor/live", (LiveFloorState floor) => new FloorSnapshotDto(floor.Snapshot(), floor.Totals()))
+        group.MapGet("/floor/live", (LiveFloorState floor, AlertFeed alerts) =>
+                new FloorSnapshotDto(floor.Snapshot(), floor.Totals(), alerts.Open))
             .WithName("GetLiveFloor")
             .WithSummary("Every machine's current state and the plant totals. Browsers use the SignalR hub instead.");
 

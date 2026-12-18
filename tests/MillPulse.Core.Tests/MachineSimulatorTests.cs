@@ -112,4 +112,105 @@ public sealed class MachineSimulatorTests
         Assert.InRange(normal, 0.01, 0.03);
         Assert.True(WasteShare(62) > normal);
     }
+
+    private static readonly MachineProfile SteadyRing = Ring with { MeanMinutesBetweenStops = 1e9 };
+
+    /// <summary>Runs a machine with a fault until it trips; returns the tick of the first warning-level heat and of the trip.</summary>
+    private static (MachineSimulator Machine, int WarnedAt, int TrippedAt) RunFaultToTrip()
+    {
+        var machine = new MachineSimulator(1, SteadyRing, new Random(3), randomStartState: false);
+        for (var i = 0; i < 60; i++)
+        {
+            machine.Step(Start.AddSeconds(i), Tick, 55, 31);
+        }
+
+        Assert.True(machine.StartFault());
+        Assert.False(machine.StartFault());
+        int? warnedAt = null;
+        for (var i = 0; i < 1_200; i++)
+        {
+            var reading = machine.Step(Start.AddSeconds(60 + i), Tick, 55, 31);
+            if (warnedAt is null && reading.TemperatureC >= SteadyRing.RunningTemperatureC + 10)
+            {
+                warnedAt = i;
+            }
+
+            if (reading.State != MachineState.Running)
+            {
+                Assert.Equal(MachineState.Stopped, reading.State);
+                Assert.Equal(StopCode.Mechanical, reading.StopCode);
+                return (machine, warnedAt!.Value, i);
+            }
+        }
+
+        throw new Xunit.Sdk.XunitException("The faulty motor never tripped.");
+    }
+
+    [Fact]
+    public void A_faulty_motor_heats_up_and_trips_with_minutes_of_warning()
+    {
+        var (machine, warnedAt, trippedAt) = RunFaultToTrip();
+
+        Assert.True(machine.Tripped);
+        Assert.InRange(trippedAt, 5 * 60, 12 * 60);
+        Assert.InRange(trippedAt - warnedAt, 3 * 60, 8 * 60);
+    }
+
+    [Fact]
+    public void A_tripped_machine_stays_down_until_it_is_repaired()
+    {
+        var (machine, _, _) = RunFaultToTrip();
+        var later = Start.AddHours(1);
+
+        for (var i = 0; i < 15 * 60; i++)
+        {
+            Assert.Equal(MachineState.Stopped, machine.Step(later.AddSeconds(i), Tick, 55, 31).State);
+        }
+
+        machine.ForceStop(StopCode.PowerFailure, TimeSpan.FromSeconds(30));
+        Assert.Equal(StopCode.Mechanical, machine.Step(later.AddSeconds(901), Tick, 55, 31).StopCode);
+
+        Assert.True(machine.Repair(TimeSpan.FromSeconds(3)));
+        var after = Enumerable.Range(0, 30).Select(i => machine.Step(later.AddSeconds(1_000 + i), Tick, 55, 31)).ToList();
+
+        Assert.Equal(MachineState.Running, after[^1].State);
+        Assert.False(machine.HasFault);
+        Assert.False(machine.Tripped);
+        Assert.False(machine.Repair(TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void Without_a_repair_the_machine_comes_back_after_the_longest_repair_time()
+    {
+        var (machine, _, _) = RunFaultToTrip();
+
+        var readings = Enumerable.Range(0, (int)MachineSimulator.LongestRepair.TotalSeconds + 30)
+            .Select(i => machine.Step(Start.AddHours(1).AddSeconds(i), Tick, 55, 31))
+            .ToList();
+
+        Assert.Equal(MachineState.Running, readings[^1].State);
+        Assert.False(machine.HasFault);
+    }
+
+    [Fact]
+    public void Repairing_a_fault_before_it_trips_cools_the_motor_down()
+    {
+        var machine = new MachineSimulator(1, SteadyRing, new Random(3), randomStartState: false);
+        machine.StartFault();
+        for (var i = 0; i < 4 * 60; i++)
+        {
+            machine.Step(Start.AddSeconds(i), Tick, 55, 31);
+        }
+
+        var hot = machine.TemperatureC;
+        Assert.True(machine.Repair(TimeSpan.Zero));
+        for (var i = 0; i < 10 * 60; i++)
+        {
+            machine.Step(Start.AddMinutes(5).AddSeconds(i), Tick, 55, 31);
+        }
+
+        Assert.True(hot > SteadyRing.RunningTemperatureC + 8, $"heated to {hot:0.0} °C");
+        Assert.InRange(machine.TemperatureC, SteadyRing.RunningTemperatureC - 3, SteadyRing.RunningTemperatureC + 1);
+        Assert.Equal(MachineState.Running, machine.State);
+    }
 }

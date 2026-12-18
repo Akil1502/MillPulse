@@ -73,6 +73,8 @@ export interface FloorTotals {
 export interface FloorUpdate {
   machines: MachineSnapshot[];
   totals: FloorTotals;
+  /** Open alerts: sent with the snapshot only; afterwards they arrive with AlertsChanged. */
+  alerts?: Alert[];
 }
 
 export interface ScenarioResult {
@@ -199,4 +201,105 @@ export interface SectionDowntime {
   sectionCode: string;
   sectionName: string;
   events: DowntimeEvent[];
+}
+
+// Alerts and maintenance
+
+export type AlertRule = 'endBreaks' | 'humidity' | 'motorTemperature' | 'repeatedStops';
+export type AlertSeverity = 'warning' | 'critical';
+export type WorkOrderStatus = 'open' | 'inProgress' | 'done';
+export type WorkOrderPriority = 'normal' | 'urgent';
+
+export const ALERT_TITLES: Record<AlertRule, string> = {
+  motorTemperature: 'Motor running hot',
+  repeatedStops: 'Repeated breakdowns',
+  humidity: 'Humidity out of range',
+  endBreaks: 'End breaks high',
+};
+
+export const SEVERITY_LABELS: Record<AlertSeverity, string> = {
+  warning: 'Warning',
+  critical: 'Critical',
+};
+
+export const WORK_ORDER_STATUS_LABELS: Record<WorkOrderStatus, string> = {
+  open: 'Open',
+  inProgress: 'In progress',
+  done: 'Done',
+};
+
+export interface Alert {
+  id: number;
+  rule: AlertRule;
+  /** The highest severity reached while open. */
+  severity: AlertSeverity;
+  sectionCode: string;
+  sectionName: string;
+  /** Empty for section alerts such as humidity. */
+  machineId: number | null;
+  machineCode: string | null;
+  message: string;
+  value: number;
+  limit: number;
+  raisedAt: string;
+  updatedAt: string;
+  acknowledgedAt: string | null;
+  escalatedAt: string | null;
+  /** Escalated because nobody acknowledged it in time. */
+  autoEscalated: boolean;
+  resolvedAt: string | null;
+  workOrderId: number | null;
+  workOrderStatus: WorkOrderStatus | null;
+}
+
+export interface WorkOrder {
+  id: number;
+  title: string;
+  description: string | null;
+  notes: string | null;
+  priority: WorkOrderPriority;
+  status: WorkOrderStatus;
+  sectionCode: string;
+  machineId: number | null;
+  machineCode: string | null;
+  alertId: number | null;
+  alertRule: AlertRule | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface NewWorkOrder {
+  title: string;
+  description?: string;
+  machineId?: number;
+  sectionCode?: string;
+  priority: WorkOrderPriority;
+}
+
+export interface MachineReliability {
+  id: number;
+  code: string;
+  sectionCode: string;
+  failures: number;
+  runHours: number;
+  repairHours: number;
+  /** Running hours per failure; null with no failures. */
+  mtbfHours: number | null;
+  /** Average repair time of the failures that ended; null with none. */
+  mttrMinutes: number | null;
+  openWorkOrders: number;
+}
+
+export interface ReliabilityReport {
+  days: number;
+  from: string;
+  failures: number;
+  runHours: number;
+  mtbfHours: number | null;
+  mttrMinutes: number | null;
+  alertsRaised: number;
+  meanMinutesToAcknowledge: number | null;
+  openWorkOrders: number;
+  machines: MachineReliability[];
 }

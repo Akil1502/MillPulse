@@ -56,3 +56,15 @@ export function formatDate(isoDate: string): string {
 export function formatShare(fraction: number | null | undefined): string {
   return fraction === null || fraction === undefined ? '—' : formatPercent(fraction);
 }
+
+/** How long ago something happened, coarsely: "just now", "4 min ago", "2 h 05 min ago". */
+export function formatAge(milliseconds: number): string {
+  const minutes = Math.floor(Math.max(0, milliseconds) / 60_000);
+  if (minutes < 1) {
+    return 'just now';
+  }
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min ago`;
+}

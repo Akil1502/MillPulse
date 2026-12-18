@@ -13,6 +13,17 @@ public sealed record PowerCutRequest(
     [Required, StringLength(8, MinimumLength = 2)] string SectionCode,
     [Range(10, 600)] int DurationSeconds = 60);
 
+/// <param name="MachineCode">The machine whose motor develops a fault, for example "RA-07".</param>
+public sealed record OverheatRequest([Required, StringLength(16, MinimumLength = 2)] string MachineCode);
+
+/// <param name="SectionCode">The section whose humidification goes wrong, for example "RA".</param>
+/// <param name="Change">Percentage points the humidity moves: -25 to 25, not 0.</param>
+/// <param name="DurationSeconds">How long until it is set right again: 60 to 1800 seconds.</param>
+public sealed record HumidityDriftRequest(
+    [Required, StringLength(8, MinimumLength = 2)] string SectionCode,
+    [Range(-25, 25)] double Change = 15,
+    [Range(60, 1800)] int DurationSeconds = 600);
+
 public sealed record ScenarioResult(string Message);
 
 /// <summary>
@@ -35,7 +46,15 @@ public static class ScenarioEndpoints
 
         group.MapPost("/restore", RestoreAsync)
             .WithName("RestorePower")
-            .WithSummary("Ends every power cut early.");
+            .WithSummary("Ends every power cut early and puts humidity back to normal.");
+
+        group.MapPost("/overheat", OverheatAsync)
+            .WithName("SimulateOverheating")
+            .WithSummary("Gives one machine a motor fault: it heats up for a few minutes, then trips until repaired.");
+
+        group.MapPost("/humidity", HumidityDriftAsync)
+            .WithName("SimulateHumidityDrift")
+            .WithSummary("Moves one section's humidity away from its set point for a while; end breaks follow.");
 
         return app;
     }
@@ -74,7 +93,69 @@ public static class ScenarioEndpoints
             return SimulatorUnavailable();
         }
 
-        return TypedResults.Accepted((string?)null, new ScenarioResult("Power restored. Machines are restarting."));
+        return TypedResults.Accepted(
+            (string?)null, new ScenarioResult("Power and humidity back to normal. Machines are restarting."));
+    }
+
+    private static async Task<Results<Accepted<ScenarioResult>, ProblemHttpResult>> OverheatAsync(
+        OverheatRequest request, MillDbContext db, ISimulatorCommandSender sender, CancellationToken cancellationToken)
+    {
+        var machine = await db.Machines
+            .AsNoTracking()
+            .Where(m => m.Code == request.MachineCode)
+            .Select(m => new { m.Id, m.Code })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (machine is null)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Unknown machine",
+                detail: $"There is no machine with code '{request.MachineCode}'.");
+        }
+
+        if (!await sender.SendAsync(new SimulatorCommand(SimulatorCommandType.Overheat, MachineId: machine.Id), cancellationToken))
+        {
+            return SimulatorUnavailable();
+        }
+
+        return TypedResults.Accepted((string?)null, new ScenarioResult(
+            $"{machine.Code} has a motor fault. Its temperature will climb for a few minutes before it trips."));
+    }
+
+    private static async Task<Results<Accepted<ScenarioResult>, ProblemHttpResult>> HumidityDriftAsync(
+        HumidityDriftRequest request, MillDbContext db, ISimulatorCommandSender sender, CancellationToken cancellationToken)
+    {
+        if (Math.Abs(request.Change) < 1)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "No change",
+                detail: "Move the humidity by at least one percentage point.");
+        }
+
+        var sectionName = await db.Sections
+            .AsNoTracking()
+            .Where(s => s.Code == request.SectionCode)
+            .Select(s => s.Name)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (sectionName is null)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Unknown section",
+                detail: $"There is no section with code '{request.SectionCode}'.");
+        }
+
+        var command = new SimulatorCommand(
+            SimulatorCommandType.HumidityDrift, request.SectionCode, request.DurationSeconds, Amount: request.Change);
+        if (!await sender.SendAsync(command, cancellationToken))
+        {
+            return SimulatorUnavailable();
+        }
+
+        var direction = request.Change > 0 ? "up" : "down";
+        return TypedResults.Accepted((string?)null, new ScenarioResult(
+            $"Humidity in {sectionName} is drifting {direction} by {Math.Abs(request.Change):0} points for {request.DurationSeconds / 60} minutes."));
     }
 
     private static ProblemHttpResult SimulatorUnavailable() => TypedResults.Problem(
