@@ -114,4 +114,12 @@ describe('AlertFeed', () => {
     await fixture.whenStable();
     expect(feed.querySelectorAll('li')).toHaveLength(6);
   });
+
+  it('shows the alerts but no actions to a role that cannot handle them, and says who acted', async () => {
+    fixture.componentRef.setInput('canAct', false);
+    await show([alert(1, { acknowledgedAt: '2026-12-17T09:01:00Z', acknowledgedBy: 'Kavitha' })]);
+
+    expect(feed.querySelectorAll('.actions')).toHaveLength(0);
+    expect(feed.querySelector('.meta')?.textContent).toContain('Acknowledged by Kavitha');
+  });
 });

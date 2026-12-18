@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -14,6 +15,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 
 var builder = DistributedApplication.CreateBuilder(args);
+
+// The key the simulator (the machine gateway) uses to read the machine list: a new random one every run.
+var gatewayKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
 var repoRoot = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", ".."));
 
 // To use your own PostgreSQL instead, set ConnectionStrings:millpulse and MillPulse:UseDevDatabase=false
@@ -44,6 +48,7 @@ var api = builder.AddDotnetProject("api", ProjectPath("MillPulse.Api"))
     .WithReference(database)
     .WithEnvironment("Mqtt__Port", mqttPort)
     .WithEnvironment("ConnectionStrings__redis", ReferenceExpression.Create($"localhost:{cachePort}"))
+    .WithEnvironment("Gateway__Key", gatewayKey)
     .WithReplicas(builder.Configuration.GetValue("MillPulse:ApiReplicas", 2))
     .WaitFor(broker)
     .WaitFor(cache)
@@ -55,6 +60,7 @@ if (devDatabase is not null)
 
 builder.AddDotnetProject("simulator", ProjectPath("MillPulse.Simulator"))
     .WithReference(api)
+    .WithEnvironment("Simulator__GatewayKey", gatewayKey)
     .WithEnvironment("Mqtt__Port", mqttPort)
     .WaitFor(api);
 

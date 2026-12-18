@@ -1,3 +1,6 @@
+using MillPulse.Core.Users;
+using MillPulse.Api.Users;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -18,12 +21,15 @@ public static class AlertEndpoints
         alerts.MapGet("/", ListAsync)
             .WithSummary("Open alerts, or with open=false every alert raised in the last hours, newest first.");
         alerts.MapPost("/{id:long}/acknowledge", AcknowledgeAsync)
+            .RequireAuthorization(nameof(Permission.HandleAlerts))
             .WithSummary("Marks an alert as seen: someone is looking into it. Stops it escalating by itself.")
             .RequireRateLimiting(DowntimeEndpoints.RateLimitPolicy);
         alerts.MapPost("/{id:long}/escalate", EscalateAsync)
+            .RequireAuthorization(nameof(Permission.HandleAlerts))
             .WithSummary("Hands an alert to the shift supervisor.")
             .RequireRateLimiting(DowntimeEndpoints.RateLimitPolicy);
         alerts.MapPost("/{id:long}/work-order", CreateWorkOrderAsync)
+            .RequireAuthorization(nameof(Permission.HandleAlerts))
             .WithSummary("Raises a maintenance work order from an alert.")
             .RequireRateLimiting(DowntimeEndpoints.RateLimitPolicy);
 
@@ -48,17 +54,38 @@ public static class AlertEndpoints
     }
 
     private static Task<Results<Ok<AlertDto>, NotFound<ProblemDetails>, Conflict<ProblemDetails>>> AcknowledgeAsync(
-        long id, MillDbContext db, AlertFeed feed, TimeProvider time, CancellationToken cancellationToken) =>
-        UpdateOpenAsync(id, db, feed, cancellationToken, alert => alert.AcknowledgedAt ??= time.GetUtcNow().ToUniversalTime());
+        long id, ClaimsPrincipal by, MillDbContext db, AlertFeed feed, TimeProvider time, CancellationToken cancellationToken) =>
+        UpdateOpenAsync(id, db, feed, cancellationToken, alert =>
+        {
+            if (alert.AcknowledgedAt is null)
+            {
+                var now = time.GetUtcNow();
+                alert.AcknowledgedAt = now.ToUniversalTime();
+                alert.AcknowledgedById = by.UserId();
+                db.Record(by, AuditAction.AlertAcknowledged, now, Subject(alert), alert.Message);
+            }
+        });
 
     private static Task<Results<Ok<AlertDto>, NotFound<ProblemDetails>, Conflict<ProblemDetails>>> EscalateAsync(
-        long id, MillDbContext db, AlertFeed feed, TimeProvider time, CancellationToken cancellationToken) =>
-        UpdateOpenAsync(id, db, feed, cancellationToken, alert => alert.EscalatedAt ??= time.GetUtcNow().ToUniversalTime());
+        long id, ClaimsPrincipal by, MillDbContext db, AlertFeed feed, TimeProvider time, CancellationToken cancellationToken) =>
+        UpdateOpenAsync(id, db, feed, cancellationToken, alert =>
+        {
+            if (alert.EscalatedAt is null)
+            {
+                var now = time.GetUtcNow();
+                alert.EscalatedAt = now.ToUniversalTime();
+                alert.EscalatedById = by.UserId();
+                db.Record(by, AuditAction.AlertEscalated, now, Subject(alert), alert.Message);
+            }
+        });
+
+    /// <summary>"RA-07", or the section's name for a section alert, for the audit trail.</summary>
+    private static string Subject(Alert alert) => alert.Machine?.Code ?? alert.Section.Name;
 
     private static async Task<Results<Ok<AlertDto>, NotFound<ProblemDetails>, Conflict<ProblemDetails>>> UpdateOpenAsync(
         long id, MillDbContext db, AlertFeed feed, CancellationToken cancellationToken, Action<Alert> change)
     {
-        var alert = await db.Alerts.SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+        var alert = await db.Alerts.Include(a => a.Machine).Include(a => a.Section).SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
         if (alert is null)
         {
             return TypedResults.NotFound(UnknownAlert());
@@ -81,7 +108,7 @@ public static class AlertEndpoints
     }
 
     private static async Task<Results<Created<WorkOrderDto>, NotFound<ProblemDetails>, Conflict<ProblemDetails>>> CreateWorkOrderAsync(
-        long id, MillDbContext db, AlertFeed feed, TimeProvider time, CancellationToken cancellationToken)
+        long id, ClaimsPrincipal by, MillDbContext db, AlertFeed feed, TimeProvider time, CancellationToken cancellationToken)
     {
         var alert = await db.Alerts
             .Include(a => a.Section)
@@ -116,10 +143,17 @@ public static class AlertEndpoints
                 : WorkOrderPriority.Normal,
             Status = WorkOrderStatus.Open,
             CreatedAt = now,
+            CreatedById = by.UserId(),
         };
         db.WorkOrders.Add(order);
         // Raising a work order means someone has taken the alert on.
-        alert.AcknowledgedAt ??= now;
+        if (alert.AcknowledgedAt is null)
+        {
+            alert.AcknowledgedAt = now;
+            alert.AcknowledgedById = by.UserId();
+        }
+
+        db.Record(by, AuditAction.WorkOrderCreated, now, Subject(alert), $"{order.Title} ({order.Priority}), from an alert");
         await db.SaveChangesAsync(cancellationToken);
         await feed.RefreshAsync(db, cancellationToken);
 

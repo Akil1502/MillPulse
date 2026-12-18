@@ -11,6 +11,12 @@
     <button type="button" lang="ta" [attr.aria-pressed]="i18n.lang() === 'ta'" (click)="setLang('ta')">தமிழ்</button>
   </div>
 </header>
+@if (auth.me(); as me) {
+  <p class="who">
+    <span>{{ t('signedInAs', { name: me.displayName }) }} · {{ i18n.role(me.role) }}</span>
+    <button type="button" class="link" (click)="auth.signOut()">{{ t('signOut') }}</button>
+  </p>
+}
 
 <div class="body">
   @if (layout() === undefined) {
@@ -62,16 +68,24 @@
             {{ t('allClear') }}
           </p>
         } @else {
-          <p class="muted">{{ t('needsReasonHint') }}</p>
+          <p class="muted">{{ canConfirm() ? t('needsReasonHint') : t('cannotConfirm') }}</p>
           <ul class="needs">
             @for (stop of needsReason(); track stop.id) {
               <li>
-                <button type="button" (click)="open(stop)">
-                  <span class="code">{{ stop.machineCode }}</span>
-                  <span class="when">{{ describe(stop) }}</span>
-                  <span class="says">{{ t('machineSays') }}: {{ i18n.reason(stop.reportedCode) }}</span>
-                  <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-                </button>
+                @if (canConfirm()) {
+                  <button type="button" (click)="open(stop)">
+                    <span class="code">{{ stop.machineCode }}</span>
+                    <span class="when">{{ describe(stop) }}</span>
+                    <span class="says">{{ t('machineSays') }}: {{ i18n.reason(stop.reportedCode) }}</span>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+                  </button>
+                } @else {
+                  <div class="readonly">
+                    <span class="code">{{ stop.machineCode }}</span>
+                    <span class="when">{{ describe(stop) }}</span>
+                    <span class="says">{{ t('machineSays') }}: {{ i18n.reason(stop.reportedCode) }}</span>
+                  </div>
+                }
               </li>
             }
           </ul>
@@ -93,15 +107,17 @@
                     @if (stop.confirmedCode) {
                       <span class="tag">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-                        {{ t('confirmed') }}
+                        {{ stop.confirmedBy ? t('confirmedBy', { name: stop.confirmedBy }) : t('confirmed') }}
                       </span>
                     }
                   </span>
                   <span class="when">{{ describe(stop) }}</span>
                 </div>
-                <button type="button" class="change" (click)="open(stop)" [attr.aria-label]="t('change') + ': ' + stop.machineCode">
-                  {{ t('change') }}
-                </button>
+                @if (canConfirm()) {
+                  <button type="button" class="change" (click)="open(stop)" [attr.aria-label]="t('change') + ': ' + stop.machineCode">
+                    {{ t('change') }}
+                  </button>
+                }
               </li>
             }
           </ul>

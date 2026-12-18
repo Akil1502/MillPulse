@@ -31,6 +31,7 @@ public sealed class FloorHubTests(ApiFactory factory) : IAsyncDisposable
             {
                 options.HttpMessageHandlerFactory = _ => server.CreateHandler();
                 options.Transports = HttpTransportType.LongPolling;
+                options.Headers[TestAuthHandler.Header] = "Manager";
             })
             .AddJsonProtocol(options =>
                 options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)))

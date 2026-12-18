@@ -1,3 +1,6 @@
+using MillPulse.Core.Users;
+using MillPulse.Api.Users;
+using System.Security.Claims;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -29,12 +32,15 @@ public static partial class WorkOrderEndpoints
             .WithSummary("Work orders still to do, and those completed in the last days.");
         orders.MapPost("/", CreateAsync)
             .WithSummary("Raises a work order for a machine, or for a section's equipment.")
+            .RequireAuthorization(nameof(Permission.HandleAlerts))
             .RequireRateLimiting(DowntimeEndpoints.RateLimitPolicy);
         orders.MapPost("/{id:long}/start", StartAsync)
             .WithSummary("A fitter has started on the job.")
+            .RequireAuthorization(nameof(Permission.DoMaintenance))
             .RequireRateLimiting(DowntimeEndpoints.RateLimitPolicy);
         orders.MapPost("/{id:long}/complete", CompleteAsync)
             .WithSummary("The job is done. On the simulated floor this repairs the machine.")
+            .RequireAuthorization(nameof(Permission.DoMaintenance))
             .RequireRateLimiting(DowntimeEndpoints.RateLimitPolicy);
 
         return app;
@@ -54,7 +60,7 @@ public static partial class WorkOrderEndpoints
     }
 
     private static async Task<Results<Created<WorkOrderDto>, NotFound<ProblemDetails>, ValidationProblem>> CreateAsync(
-        CreateWorkOrderRequest request, MillDbContext db, TimeProvider time, CancellationToken cancellationToken)
+        CreateWorkOrderRequest request, ClaimsPrincipal by, MillDbContext db, TimeProvider time, CancellationToken cancellationToken)
     {
         int sectionId;
         if (request.MachineId is { } machineId)
@@ -104,8 +110,10 @@ public static partial class WorkOrderEndpoints
             Priority = request.Priority,
             Status = WorkOrderStatus.Open,
             CreatedAt = time.GetUtcNow().ToUniversalTime(),
+            CreatedById = by.UserId(),
         };
         db.WorkOrders.Add(order);
+        db.Record(by, AuditAction.WorkOrderCreated, order.CreatedAt, order.Title, order.Priority.ToString());
         await db.SaveChangesAsync(cancellationToken);
 
         var dto = await db.WorkOrders.AsNoTracking().Where(w => w.Id == order.Id).ToDtos().SingleAsync(cancellationToken);
@@ -113,7 +121,7 @@ public static partial class WorkOrderEndpoints
     }
 
     private static async Task<Results<Ok<WorkOrderDto>, NotFound<ProblemDetails>, Conflict<ProblemDetails>>> StartAsync(
-        long id, MillDbContext db, AlertFeed feed, TimeProvider time, CancellationToken cancellationToken)
+        long id, ClaimsPrincipal by, MillDbContext db, AlertFeed feed, TimeProvider time, CancellationToken cancellationToken)
     {
         var order = await db.WorkOrders.SingleOrDefaultAsync(w => w.Id == id, cancellationToken);
         if (order is null)
@@ -128,13 +136,15 @@ public static partial class WorkOrderEndpoints
 
         order.Status = WorkOrderStatus.InProgress;
         order.StartedAt = time.GetUtcNow().ToUniversalTime();
+        order.StartedById = by.UserId();
+        db.Record(by, AuditAction.WorkOrderStarted, order.StartedAt.Value, $"work order {order.Id}", order.Title);
         await db.SaveChangesAsync(cancellationToken);
         await RefreshFeedIfLinkedAsync(order, db, feed, cancellationToken);
         return TypedResults.Ok(await db.WorkOrders.AsNoTracking().Where(w => w.Id == id).ToDtos().SingleAsync(cancellationToken));
     }
 
     private static async Task<Results<Ok<WorkOrderDto>, NotFound<ProblemDetails>, Conflict<ProblemDetails>>> CompleteAsync(
-        long id, CompleteWorkOrderRequest request, MillDbContext db, AlertFeed feed, ISimulatorCommandSender simulator,
+        long id, CompleteWorkOrderRequest request, ClaimsPrincipal by, MillDbContext db, AlertFeed feed, ISimulatorCommandSender simulator,
         TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var order = await db.WorkOrders.SingleOrDefaultAsync(w => w.Id == id, cancellationToken);
@@ -150,9 +160,16 @@ public static partial class WorkOrderEndpoints
 
         var now = time.GetUtcNow().ToUniversalTime();
         order.Status = WorkOrderStatus.Done;
-        order.StartedAt ??= now;
+        if (order.StartedAt is null)
+        {
+            order.StartedAt = now;
+            order.StartedById = by.UserId();
+        }
+
         order.CompletedAt = now;
+        order.CompletedById = by.UserId();
         order.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        db.Record(by, AuditAction.WorkOrderCompleted, now, $"work order {order.Id}", order.Notes ?? order.Title);
         await db.SaveChangesAsync(cancellationToken);
         await RefreshFeedIfLinkedAsync(order, db, feed, cancellationToken);
 

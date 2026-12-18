@@ -9,4 +9,7 @@ public sealed class SimulatorOptions
 
     /// <summary>Seed for all randomness. The same seed gives the same sequence of stops.</summary>
     public int Seed { get; set; } = 2026;
+
+    /// <summary>The key the API expects from the machine gateway (its Gateway:Key), sent as X-Gateway-Key.</summary>
+    public string? GatewayKey { get; set; }
 }

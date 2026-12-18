@@ -149,7 +149,9 @@ dotnet tools/MillPulse.LoadTest/bin/Release/net10.0/MillPulse.LoadTest.dll --api
 ./scripts/load-test.ps1 -Mode Stop
 ```
 
-The load test uses a database of its own, `millpulse_load_<scale>`, so it does not touch the demo's data.
+The load test uses a database of its own, `millpulse_load_<scale>`, so it does not touch the demo's data. Since
+phase 6 every request needs sign-in: the script switches demo accounts on for its API instances, and the tool
+signs in once as the demo manager and shares that cookie with every dashboard on every instance.
 Every API instance reports what it has received, stored, dropped and skipped as duplicates at
 `/api/diagnostics`. Each response names the instance that sent it in the `X-MillPulse-Instance` header.
 

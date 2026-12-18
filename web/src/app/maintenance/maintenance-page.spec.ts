@@ -4,7 +4,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ReliabilityReport, WorkOrder } from '../core/models';
-import { alert } from '../testing/fixtures';
+import { AuthService } from '../core/auth';
+import { alert, me } from '../testing/fixtures';
 import { MaintenancePage } from './maintenance-page';
 
 const order = (id: number, patch: Partial<WorkOrder> = {}): WorkOrder => ({
@@ -20,8 +21,11 @@ const order = (id: number, patch: Partial<WorkOrder> = {}): WorkOrder => ({
   alertId: null,
   alertRule: null,
   createdAt: '2026-12-17T09:00:00Z',
+  createdBy: null,
   startedAt: null,
+  startedBy: null,
   completedAt: null,
+  completedBy: null,
   ...patch,
 });
 
@@ -55,6 +59,7 @@ describe('MaintenancePage', () => {
   beforeEach(async () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
     http = TestBed.inject(HttpTestingController);
+    TestBed.inject(AuthService).me.set(me('maintenance'));
     fixture = TestBed.createComponent(MaintenancePage);
     page = fixture.nativeElement;
     await settle();

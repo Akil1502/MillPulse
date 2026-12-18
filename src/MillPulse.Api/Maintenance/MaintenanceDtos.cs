@@ -17,7 +17,9 @@ public sealed record AlertDto(
     DateTimeOffset RaisedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? AcknowledgedAt,
+    string? AcknowledgedBy,
     DateTimeOffset? EscalatedAt,
+    string? EscalatedBy,
     bool AutoEscalated,
     DateTimeOffset? ResolvedAt,
     long? WorkOrderId,
@@ -36,8 +38,11 @@ public sealed record WorkOrderDto(
     long? AlertId,
     AlertRule? AlertRule,
     DateTimeOffset CreatedAt,
+    string? CreatedBy,
     DateTimeOffset? StartedAt,
-    DateTimeOffset? CompletedAt);
+    string? StartedBy,
+    DateTimeOffset? CompletedAt,
+    string? CompletedBy);
 
 /// <param name="MtbfHours">Mean time between failures, in running hours; empty with no failures.</param>
 /// <param name="MttrMinutes">Mean time to repair, from the failures that have ended; empty with none.</param>
@@ -69,7 +74,10 @@ public static class MaintenanceQueries
 {
     public static IQueryable<AlertDto> ToDtos(this IQueryable<Alert> alerts) => alerts.Select(a => new AlertDto(
         a.Id, a.Rule, a.Severity, a.Section.Code, a.Section.Name, a.MachineId, a.Machine == null ? null : a.Machine.Code,
-        a.Message, a.Value, a.Limit, a.RaisedAt, a.UpdatedAt, a.AcknowledgedAt, a.EscalatedAt, a.AutoEscalated,
+        a.Message, a.Value, a.Limit, a.RaisedAt, a.UpdatedAt,
+        a.AcknowledgedAt, a.AcknowledgedBy == null ? null : a.AcknowledgedBy.DisplayName,
+        a.EscalatedAt, a.EscalatedBy == null ? null : a.EscalatedBy.DisplayName,
+        a.AutoEscalated,
         a.ResolvedAt,
         a.WorkOrder == null ? null : a.WorkOrder.Id,
         a.WorkOrder == null ? null : a.WorkOrder.Status));
@@ -79,5 +87,7 @@ public static class MaintenanceQueries
         w.Machine == null ? null : w.Machine.Code,
         w.AlertId,
         w.Alert == null ? null : w.Alert.Rule,
-        w.CreatedAt, w.StartedAt, w.CompletedAt));
+        w.CreatedAt, w.CreatedBy == null ? null : w.CreatedBy.DisplayName,
+        w.StartedAt, w.StartedBy == null ? null : w.StartedBy.DisplayName,
+        w.CompletedAt, w.CompletedBy == null ? null : w.CompletedBy.DisplayName));
 }

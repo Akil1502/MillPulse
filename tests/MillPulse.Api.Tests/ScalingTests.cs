@@ -23,7 +23,7 @@ public sealed class ScalingTests(ApiFactory factory) : IDisposable
 
     public void Dispose() => _client.Dispose();
 
-    private static LeaderElection Election(Leadership leadership, ILeaderBuffer? buffer = null)
+    private static LeaderElection Election(Leadership leadership, ILeaderBuffer? buffer = null, TimeSpan? uncertainRetry = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:millpulse"] = ApiFactory.ConnectionString })
@@ -32,7 +32,11 @@ public sealed class ScalingTests(ApiFactory factory) : IDisposable
             leadership,
             buffer ?? new CountingBuffer(),
             configuration,
-            Options.Create(new LeadershipOptions { CheckInterval = TimeSpan.FromMilliseconds(200) }),
+            Options.Create(new LeadershipOptions
+            {
+                CheckInterval = TimeSpan.FromMilliseconds(200),
+                UncertainRetry = uncertainRetry ?? TimeSpan.FromSeconds(1),
+            }),
             TimeProvider.System,
             NullLogger<LeaderElection>.Instance);
     }
@@ -139,7 +143,8 @@ public sealed class ScalingTests(ApiFactory factory) : IDisposable
         var second = new Leadership();
         var firstBuffer = new CountingBuffer();
         var secondBuffer = new CountingBuffer();
-        var electFirst = Election(first, firstBuffer);
+        // The cut-off leader waits longer before retrying than the other takes, so the takeover is certain.
+        var electFirst = Election(first, firstBuffer, uncertainRetry: TimeSpan.FromSeconds(3));
         var electSecond = Election(second, secondBuffer);
         try
         {

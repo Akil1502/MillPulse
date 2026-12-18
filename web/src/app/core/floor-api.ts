@@ -46,7 +46,10 @@ export function friendlyMessage(error: unknown): string {
     return 'Cannot reach the MillPulse API. Check that it is running.';
   }
   if (error.status === 429) {
-    return 'Too many demo actions in a minute. Wait a moment and try again.';
+    return 'Too many attempts in a minute. Wait a moment and try again.';
+  }
+  if (error.status === 403) {
+    return 'Your role does not allow this.';
   }
   return problem?.detail ?? problem?.title ?? `The request failed (HTTP ${error.status}).`;
 }

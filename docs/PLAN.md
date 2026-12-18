@@ -61,10 +61,18 @@ Each phase ends with something that works end to end and can be shown.
   either passed or led to a fix.
 - Decision record: [0007](adr/0007-scaling-out-the-api.md).
 
-## Phase 6: Users and roles
+## Phase 6: Users and roles (done)
 
-- Sign-in with roles for operators, supervisors and managers.
-- Audit log of scenario runs, acknowledgements and work orders.
+- Sign-in with ASP.NET Core Identity and an HttpOnly, SameSite=Strict session cookie that works on every API
+  instance. Every endpoint needs a signed-in user unless it says otherwise.
+- Four roles: operator, maintenance (a fourth role, since fitters and electricians carry out the work orders),
+  supervisor and manager. Their permissions come from one table that both the API and the web app use.
+- Managers create accounts, change roles and deactivate people; changes take effect within a minute.
+- Audit log of sign-ins, scenario runs, stop reasons, acknowledgements, escalations, work orders and account
+  changes, written in the same transaction as each change. Pages show who acted.
+- Sign-in page in English and Tamil, with one-click demo accounts for the public demo. The simulator reads the
+  machine list with a key of its own.
+- Decision record: [0008](adr/0008-sign-in-roles-and-audit.md).
 
 ## Phase 7: Delivery
 

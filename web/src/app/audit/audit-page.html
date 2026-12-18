@@ -1,0 +1,70 @@
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>Audit log</h1>
+      <p class="sub">Who did what. Entries are written with the change they record and never edited.</p>
+    </div>
+    <div class="filters">
+      <label>
+        <span>What</span>
+        <select (change)="setAction($any($event.target).value)">
+          <option value="" [selected]="action() === ''">Everything</option>
+          @for (a of actions; track a) {
+            <option [value]="a" [selected]="action() === a">{{ labels[a] }}</option>
+          }
+        </select>
+      </label>
+      <div class="period" role="group" aria-label="Period">
+        @for (option of [1, 7, 30]; track option) {
+          <button type="button" [attr.aria-pressed]="days() === option" (click)="setDays(option)">
+            {{ option === 1 ? 'Last day' : 'Last ' + option + ' days' }}
+          </button>
+        }
+      </div>
+    </div>
+  </header>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  <section class="card" aria-label="Audit entries">
+    @if (entries().length === 0 && !loading()) {
+      <p class="muted">Nothing recorded in this period.</p>
+    } @else {
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">When (plant time)</th>
+              <th scope="col">Who</th>
+              <th scope="col">What</th>
+              <th scope="col">On</th>
+              <th scope="col">Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (entry of entries(); track entry.id) {
+              <tr [attr.data-tone]="tone(entry)">
+                <td class="when">{{ stamp(entry) }}</td>
+                <td>
+                  @if (entry.by) {
+                    {{ entry.by }}
+                  } @else {
+                    <span class="system">System</span>
+                  }
+                </td>
+                <td class="what">{{ labels[entry.action] }}</td>
+                <td class="mono">{{ entry.target ?? '—' }}</td>
+                <td class="details">{{ entry.details ?? '' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (before() !== null) {
+        <button type="button" class="more" [disabled]="loading()" (click)="load(true)">Show older</button>
+      }
+    }
+  </section>
+</div>

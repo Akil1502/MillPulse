@@ -14,7 +14,22 @@
       <a routerLink="/replay" routerLinkActive="active" ariaCurrentWhenActive="page">Replay</a>
       <a routerLink="/maintenance" routerLinkActive="active" ariaCurrentWhenActive="page">Maintenance</a>
       <a routerLink="/operator" routerLinkActive="active" ariaCurrentWhenActive="page">Operator</a>
+      @if (auth.can('viewAudit')) {
+        <a routerLink="/audit" routerLinkActive="active" ariaCurrentWhenActive="page">Audit log</a>
+      }
+      @if (auth.can('manageUsers')) {
+        <a routerLink="/users" routerLinkActive="active" ariaCurrentWhenActive="page">Users</a>
+      }
     </nav>
+    @if (auth.me(); as me) {
+      <div class="user">
+        <p class="who">
+          <span class="name">{{ me.displayName }}</span>
+          <span class="role">{{ roles[me.role] }}{{ me.isDemo ? ' · demo' : '' }}</span>
+        </p>
+        <button type="button" (click)="auth.signOut()">Sign out</button>
+      </div>
+    }
   </header>
 }
 <main id="main" tabindex="-1">

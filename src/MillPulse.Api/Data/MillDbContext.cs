@@ -1,13 +1,18 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace MillPulse.Api.Data;
 
 /// <summary>
-/// Master data (sections and machines), reporting rollups, downtime events, alerts and work orders. Raw telemetry is not mapped here: it is
+/// Master data (sections and machines), reporting rollups, downtime events, alerts, work orders, users and the audit
+/// trail. Raw telemetry is not mapped here: it is
 /// a time-partitioned table written with PostgreSQL COPY and read with SQL (see <see cref="TelemetryTable"/>), which
 /// EF Core does not model well. The rollup tables are mapped so migrations create them, but they are filled with SQL.
 /// </summary>
-public sealed class MillDbContext(DbContextOptions<MillDbContext> options) : DbContext(options)
+public sealed class MillDbContext(DbContextOptions<MillDbContext> options)
+    : IdentityUserContext<User, int>(options), IDataProtectionKeyContext
 {
     public DbSet<Section> Sections => Set<Section>();
     public DbSet<Machine> Machines => Set<Machine>();
@@ -17,9 +22,37 @@ public sealed class MillDbContext(DbContextOptions<MillDbContext> options) : DbC
     public DbSet<JobWatermark> JobWatermarks => Set<JobWatermark>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    /// <summary>The keys that protect sign-in cookies, shared by every API instance.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<User>(user =>
+        {
+            user.ToTable("users");
+            user.Property(u => u.DisplayName).HasMaxLength(80);
+            user.Property(u => u.Role).HasConversion<short>();
+        });
+        modelBuilder.Entity<IdentityUserClaim<int>>().ToTable("user_claims");
+        modelBuilder.Entity<IdentityUserLogin<int>>().ToTable("user_logins");
+        modelBuilder.Entity<IdentityUserToken<int>>().ToTable("user_tokens");
+        modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
+
+        modelBuilder.Entity<AuditEntry>(entry =>
+        {
+            entry.ToTable("audit_entries");
+            entry.Property(e => e.Action).HasConversion<short>();
+            entry.Property(e => e.Target).HasMaxLength(80);
+            entry.Property(e => e.Details).HasMaxLength(300);
+            entry.HasOne(e => e.User).WithMany().OnDelete(DeleteBehavior.Restrict);
+            entry.HasIndex(e => e.At);
+            entry.HasIndex(e => new { e.UserId, e.At });
+        });
+
         modelBuilder.Entity<Section>(section =>
         {
             section.Property(s => s.Code).HasMaxLength(8);
@@ -64,6 +97,14 @@ public sealed class MillDbContext(DbContextOptions<MillDbContext> options) : DbC
             // At most one open stop per machine; the recorder relies on this.
             stop.HasIndex(e => e.MachineId).IsUnique().HasFilter("ended_at IS NULL").HasDatabaseName("ux_downtime_events_open");
         });
+
+        // Who did what. Users are deactivated, never deleted, so these always resolve.
+        modelBuilder.Entity<DowntimeEvent>().HasOne(e => e.ConfirmedBy).WithMany().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Alert>().HasOne(a => a.AcknowledgedBy).WithMany().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Alert>().HasOne(a => a.EscalatedBy).WithMany().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<WorkOrder>().HasOne(w => w.CreatedBy).WithMany().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<WorkOrder>().HasOne(w => w.StartedBy).WithMany().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<WorkOrder>().HasOne(w => w.CompletedBy).WithMany().OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<JobWatermark>(watermark =>
         {

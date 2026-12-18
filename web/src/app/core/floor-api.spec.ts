@@ -44,7 +44,7 @@ describe('FloorApi', () => {
 
     http.expectOne('/api/scenarios/restore').flush(null, { status: 429, statusText: 'Too Many Requests' });
 
-    await expect(result).rejects.toThrow(/Too many demo actions/);
+    await expect(result).rejects.toThrow(/Too many attempts/);
   });
 
   it('says when the API cannot be reached', async () => {

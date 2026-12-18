@@ -82,7 +82,7 @@
     </section>
   }
 
-  @if (!replay()) {
+  @if (!replay() && auth.can('handleAlerts')) {
   <form class="work-order" (submit)="$event.preventDefault(); raiseWorkOrder()">
     <h3 id="work-order-title">Raise a work order</h3>
     <input
@@ -105,9 +105,11 @@
     </div>
   </form>
 
-  <button type="button" class="demo" [disabled]="busy()" (click)="overheat()">
-    <span class="badge">Demo</span> Give this motor a fault
-  </button>
+  @if (auth.can('runScenarios')) {
+    <button type="button" class="demo" [disabled]="busy()" (click)="overheat()">
+      <span class="badge">Demo</span> Give this motor a fault
+    </button>
+  }
   @if (message(); as m) {
     <p class="message" [class.error]="m.error" role="status">{{ m.text }}</p>
   }

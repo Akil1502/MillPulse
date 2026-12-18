@@ -197,6 +197,8 @@ export interface DowntimeEvent {
   confirmedCode: StopCode | null;
   reason: StopCode;
   needsReason: boolean;
+  /** Who confirmed the reason, when someone did. */
+  confirmedBy: string | null;
 }
 
 export interface SectionDowntime {
@@ -246,7 +248,9 @@ export interface Alert {
   raisedAt: string;
   updatedAt: string;
   acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
   escalatedAt: string | null;
+  escalatedBy: string | null;
   /** Escalated because nobody acknowledged it in time. */
   autoEscalated: boolean;
   resolvedAt: string | null;
@@ -267,8 +271,11 @@ export interface WorkOrder {
   alertId: number | null;
   alertRule: AlertRule | null;
   createdAt: string;
+  createdBy: string | null;
   startedAt: string | null;
+  startedBy: string | null;
   completedAt: string | null;
+  completedBy: string | null;
 }
 
 export interface NewWorkOrder {
@@ -348,4 +355,111 @@ export interface ReplayData {
   sections: ReplaySection[];
   stops: ReplayStop[];
   alerts: Alert[];
+}
+
+// Users, roles and the audit trail
+
+export type Role = 'operator' | 'maintenance' | 'supervisor' | 'manager';
+
+export type Permission =
+  | 'confirmStops'
+  | 'handleAlerts'
+  | 'doMaintenance'
+  | 'runScenarios'
+  | 'viewAudit'
+  | 'manageUsers'
+  | 'viewDiagnostics';
+
+export const ROLES: Role[] = ['operator', 'maintenance', 'supervisor', 'manager'];
+
+export const ROLE_LABELS: Record<Role, string> = {
+  operator: 'Operator',
+  maintenance: 'Maintenance',
+  supervisor: 'Supervisor',
+  manager: 'Manager',
+};
+
+/** The signed-in user, with what the API lets them do. */
+export interface Me {
+  id: number;
+  userName: string;
+  displayName: string;
+  role: Role;
+  isDemo: boolean;
+  permissions: Permission[];
+}
+
+export interface AuthConfig {
+  demo: boolean;
+  demoAccounts: { role: Role; displayName: string }[];
+}
+
+export interface UserAccount {
+  id: number;
+  userName: string;
+  displayName: string;
+  role: Role;
+  isActive: boolean;
+  isDemo: boolean;
+  createdAt: string;
+  lastSignInAt: string | null;
+}
+
+export interface NewUser {
+  userName: string;
+  displayName: string;
+  role: Role;
+  password: string;
+}
+
+export type AuditAction =
+  | 'signedIn'
+  | 'signInFailed'
+  | 'signedOut'
+  | 'scenarioRun'
+  | 'stopReasonConfirmed'
+  | 'alertAcknowledged'
+  | 'alertEscalated'
+  | 'alertAutoEscalated'
+  | 'workOrderCreated'
+  | 'workOrderStarted'
+  | 'workOrderCompleted'
+  | 'userCreated'
+  | 'userRoleChanged'
+  | 'userDeactivated'
+  | 'userReactivated';
+
+export const AUDIT_LABELS: Record<AuditAction, string> = {
+  signedIn: 'Signed in',
+  signInFailed: 'Sign-in refused',
+  signedOut: 'Signed out',
+  scenarioRun: 'Ran a demo scenario',
+  stopReasonConfirmed: 'Confirmed a stop reason',
+  alertAcknowledged: 'Acknowledged an alert',
+  alertEscalated: 'Escalated an alert',
+  alertAutoEscalated: 'Alert escalated by itself',
+  workOrderCreated: 'Raised a work order',
+  workOrderStarted: 'Started a work order',
+  workOrderCompleted: 'Completed a work order',
+  userCreated: 'Created an account',
+  userRoleChanged: 'Changed a role',
+  userDeactivated: 'Deactivated an account',
+  userReactivated: 'Reactivated an account',
+};
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  userId: number | null;
+  /** Empty when the system acted by itself. */
+  by: string | null;
+  action: AuditAction;
+  target: string | null;
+  details: string | null;
+}
+
+export interface AuditPage {
+  entries: AuditEntry[];
+  /** Pass as before= for the next, older page; null at the end. */
+  before: number | null;
 }

@@ -1,5 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { StopCode } from './models';
+import { Role, StopCode } from './models';
 
 // Text for the operator page, in English and Tamil. The Tamil dictionary must have every English key,
 // which the compiler checks through the Messages type.
@@ -42,6 +42,25 @@ const en = {
   'reason.materialShortage': 'Waiting for material',
   'reason.qualityStop': 'Quality stop',
   'reason.powerFailure': 'Power failure',
+  signInTitle: 'Sign in',
+  signInIntro: 'The live floor of the mill, its reports and its alerts.',
+  userName: 'Username',
+  password: 'Password',
+  signIn: 'Sign in',
+  signingIn: 'Signing in…',
+  sessionEnded: 'Your session has ended. Sign in again.',
+  demoTitle: 'Try the demo',
+  demoIntro: 'Sign in as one of the demo accounts. Each has a different role, so each sees different actions.',
+  'role.operator': 'Operator',
+  'role.maintenance': 'Maintenance',
+  'role.supervisor': 'Supervisor',
+  'role.manager': 'Manager',
+  signedInAs: 'Signed in as {name}',
+  signOut: 'Sign out',
+  cannotConfirm: 'Your role cannot confirm stop reasons. You can still see them.',
+  confirmedBy: 'Confirmed by {name}',
+  wrongCredentials: 'Wrong username or password. After five wrong tries an account waits five minutes.',
+  somethingWrong: 'Something went wrong. Try again.',
 };
 
 export type MessageKey = keyof typeof en;
@@ -84,6 +103,25 @@ const ta: Messages = {
   'reason.materialShortage': 'மெட்டீரியல் இல்லை',
   'reason.qualityStop': 'குவாலிட்டி பிரச்சினை',
   'reason.powerFailure': 'கரண்ட் கட்',
+  signInTitle: 'உள்நுழையுங்கள்',
+  signInIntro: 'மில்லின் நேரலை நிலவரம், ரிப்போர்ட்டுகள், எச்சரிக்கைகள்.',
+  userName: 'பயனர் பெயர்',
+  password: 'கடவுச்சொல்',
+  signIn: 'உள்நுழையுங்கள்',
+  signingIn: 'உள்நுழைகிறது…',
+  sessionEnded: 'உங்கள் உள்நுழைவு முடிந்துவிட்டது. மீண்டும் உள்நுழையுங்கள்.',
+  demoTitle: 'டெமோவைப் பயன்படுத்திப் பாருங்கள்',
+  demoIntro: 'ஏதாவது ஒரு டெமோ கணக்கில் உள்நுழையுங்கள். ஒவ்வொரு கணக்குக்கும் வேறு பணி, அதனால் வேறு செயல்கள் தெரியும்.',
+  'role.operator': 'ஆபரேட்டர்',
+  'role.maintenance': 'மெயின்டெனன்ஸ்',
+  'role.supervisor': 'சூப்பர்வைசர்',
+  'role.manager': 'மேனேஜர்',
+  signedInAs: 'உள்நுழைந்தவர்: {name}',
+  signOut: 'வெளியேறுங்கள்',
+  cannotConfirm: 'நிறுத்தக் காரணங்களை உறுதிசெய்ய உங்கள் பணிக்கு அனுமதி இல்லை. ஆனால் அவற்றைப் பார்க்கலாம்.',
+  confirmedBy: '{name} உறுதிசெய்தார்',
+  wrongCredentials: 'பயனர் பெயர் அல்லது கடவுச்சொல் தவறு. ஐந்து முறை தவறினால், அந்தக் கணக்கு ஐந்து நிமிடம் காத்திருக்கும்.',
+  somethingWrong: 'ஏதோ தவறு நடந்தது. மீண்டும் முயற்சி செய்யுங்கள்.',
 };
 
 /**
@@ -138,6 +176,10 @@ export class I18n {
     return this.messages()[key].replace(/\{(\w+)\}/g, (match, name: string) =>
       name in params ? String(params[name]) : match,
     );
+  }
+
+  role(role: Role): string {
+    return this.t(`role.${role}`);
   }
 
   reason(code: StopCode): string {

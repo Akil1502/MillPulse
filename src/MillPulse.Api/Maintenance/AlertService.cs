@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Data;
 using MillPulse.Api.Scaling;
+using MillPulse.Api.Users;
 using MillPulse.Core.Alerts;
 using MillPulse.Core.Live;
 
@@ -90,7 +91,8 @@ public sealed partial class AlertService(
         _sectionIds ??= await db.Sections.AsNoTracking().ToDictionaryAsync(s => s.Code, s => s.Id, cancellationToken);
         var utc = now.ToUniversalTime();
 
-        var open = await db.Alerts.Where(a => a.ResolvedAt == null).ToListAsync(cancellationToken);
+        var open = await db.Alerts.Include(a => a.Machine).Include(a => a.Section)
+            .Where(a => a.ResolvedAt == null).ToListAsync(cancellationToken);
         var unmatched = open.ToDictionary(a => (a.Rule, a.SubjectKey));
         int raised = 0, updated = 0, resolved = 0, escalated = 0;
 
@@ -145,6 +147,7 @@ public sealed partial class AlertService(
             alert.EscalatedAt = utc;
             alert.AutoEscalated = true;
             alert.UpdatedAt = utc;
+            db.Record((int?)null, AuditAction.AlertAutoEscalated, now, alert.Machine?.Code ?? alert.Section.Name, alert.Message);
             escalated++;
         }
 

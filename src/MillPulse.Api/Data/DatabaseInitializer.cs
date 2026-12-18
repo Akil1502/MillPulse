@@ -1,6 +1,8 @@
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Plant;
+using MillPulse.Api.Users;
 using MillPulse.Api.Telemetry;
 using MillPulse.Core.Alerts;
 using MillPulse.Core.Floor;
@@ -46,6 +48,8 @@ public static partial class DatabaseInitializer
             var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
             var retentionDays = services.GetRequiredService<IOptions<IngestionOptions>>().Value.RetentionDays;
             await TelemetryTable.MaintainPartitionsAsync(dataSource, today, retentionDays, cancellationToken);
+            EnsureCookieKey(services, time.GetUtcNow());
+            await UserSeeder.SeedAsync(scope.ServiceProvider, logger, cancellationToken);
             // Closing the connection releases the lock.
         }
 
@@ -63,6 +67,19 @@ public static partial class DatabaseInitializer
         var shiftYarnKg = await YarnSpunSinceAsync(dataSource, shift, cancellationToken);
         floor.SeedShiftOutput(shift, shiftYarnKg);
         LogReady(logger, machines.Count, shift.Name, shiftYarnKg);
+    }
+
+    /// <summary>
+    /// Makes sure a key for protecting sign-in cookies exists before any instance needs one. Created here, under the
+    /// start-up lock, instances starting together cannot each make their own and reject each other's cookies.
+    /// </summary>
+    private static void EnsureCookieKey(IServiceProvider services, DateTimeOffset now)
+    {
+        var keys = services.GetRequiredService<IKeyManager>();
+        if (!keys.GetAllKeys().Any(k => !k.IsRevoked && k.ActivationDate <= now && k.ExpirationDate > now.AddDays(7)))
+        {
+            keys.CreateNewKey(now, now.AddDays(90));
+        }
     }
 
     private static async Task<NpgsqlConnection> OpenWithRetryAsync(string connectionString, ILogger logger, CancellationToken cancellationToken)
