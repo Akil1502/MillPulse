@@ -6,7 +6,8 @@ PostgreSQL and pushes the state of the floor to an Angular dashboard over Signal
 turns red on screen within a second. Behind the live view, a background job turns the readings into OEE
 per machine, section and shift, and operators confirm why machines stopped from their phones, in Tamil
 or English. Alert rules watch for trouble on the way, such as a motor heating up, humidity drifting or end
-breaks climbing, and turn it into maintenance work orders.
+breaks climbing, and turn it into maintenance work orders. Any shift of the last two weeks can be replayed
+on the same floor map, or compared with another.
 
 ![The live floor during a power cut in Ring Spinning A](docs/images/live-floor.png)
 
@@ -23,12 +24,13 @@ breaks climbing, and turn it into maintenance work orders.
 | **OEE, computed properly** | Availability × performance × quality from summed times (the standard loss model), never an average of percentages. Rolled up in SQL per minute and per shift by a job with a watermark; every write is an upsert, so any period can be recomputed and gives the same numbers. |
 | **Reporting** | Shift report with OEE, its losses, hourly OEE, stops by reason, sections and the weakest machines. Charts are built without a chart library, each with hover details and a table view. Excel export (ClosedXML) with a sheet per table. |
 | **Alerts and maintenance** | Rules evaluated every 5 seconds against the live floor, with hold times and hysteresis so alerts do not flicker. Alerts are pushed over SignalR, acknowledged, escalated (by themselves after 10 minutes), and turned into work orders. MTBF and MTTR per machine. |
+| **Replay and comparison** | A whole shift loads in one compressed request (about 60 KB) and plays in the browser at 1× to 60×, with a timeline to scrub. It uses the same components as the live floor. It is built from minute rollups and stop events, not raw telemetry, so two weeks can be replayed instead of three days. Two shifts can be compared side by side. |
 | **Operator app** | A phone page that installs as an app (service worker and manifest) and opens without a connection. It refreshes only while on screen, has large touch targets, and works in English and Tamil, using the words the shop floor uses. |
 | **Realistic simulation** | Each machine has its own wear, hazard-based random stops, ramp-up after a restart and motor temperature that warms and cools. End breaks and waste rise when the room humidity drifts. A faulty motor heats up for minutes before it trips, and stays down until its work order is done. Seeded, so a run can be repeated exactly. |
 | **Cloud-native .NET** | .NET Aspire runs all five processes with one command, with OpenTelemetry traces, metrics and logs, health checks and service discovery. |
 | **Modern Angular** | Angular 22, standalone components, signals, `httpResource`, zoneless change detection, `OnPush` everywhere. Unchanged machines keep the same object, so only the tiles that changed re-render. 81 kB initial download; each page loads on demand. |
 | **Accessible UI** | Every tile is a button with a spoken label ("RA-07: breakdown, power failure"), states have patterns as well as colours, keyboard support, reduced-motion support. |
-| **Tested** | 219 tests: simulator, OEE, alert rules and live-state logic, API integration tests against a real PostgreSQL and a real SignalR connection, and Angular unit tests with Vitest. |
+| **Tested** | 246 tests: simulator, OEE, alert rules and live-state logic, API integration tests against a real PostgreSQL and a real SignalR connection, and Angular unit tests with Vitest. |
 
 ## Shift reports and stop reasons
 
@@ -66,6 +68,22 @@ end breaks follow it a few minutes later.
 ![The maintenance page: work orders by status, MTBF and MTTR, and the least reliable machines](docs/images/maintenance.png)
 
 The design is in [decision record 5](docs/adr/0005-alert-rules-and-work-orders.md).
+
+## Replay and comparison
+
+![A replay of a shift at 09:55: the timeline above the floor shows breakdowns minute by minute and an alert mark; RB-14's motor alert is open and its details show the hottest reading in the minute](docs/images/replay.png)
+
+Pick a shift and press play, or drag along the timeline. The floor, the plant figures and the alerts are
+shown as they stood at that moment. The timeline itself shows the whole shift: how many machines were
+broken down minute by minute, gaps in the data, and a mark for every alert, which jumps there when
+clicked. Each alert in the maintenance page's history has a **Replay** link that opens the floor two
+minutes before it was raised.
+
+![Two shifts compared: headline figures with the change, OEE hour by hour as two lines, OEE by section as a dumbbell chart, and minutes stopped by reason as paired bars](docs/images/compare.png)
+
+The comparison reads from the first shift to the second, with arrows for the direction and colour for
+better or worse. How the replay is built is in
+[decision record 6](docs/adr/0006-replay-from-rollups-in-the-browser.md).
 
 ## Architecture
 
@@ -114,6 +132,8 @@ flowchart LR
 - **Alert rules** run every 5 seconds on the in-memory floor. New conditions raise alerts, cleared ones
   resolve them, and every change is pushed to the browsers. Completing a machine's work order sends the
   simulator a repair.
+- **Replay** reads a shift's minute rows, stop events and alerts in one request; the browser turns them into
+  the same snapshots the live feed sends.
 
 The reasons behind the main choices are written up as decision records in [docs/adr](docs/adr).
 
@@ -128,8 +148,8 @@ dotnet run --project src/MillPulse.AppHost
 ```
 
 The Aspire dashboard opens with links to every process. Open the **web** endpoint for the live floor.
-The shift report is at `/reports`, maintenance at `/maintenance`, and the operator page at `/operator`
-(try it at a phone width).
+The shift report is at `/reports` (with links to compare and replay it), replays at `/replay`,
+maintenance at `/maintenance`, and the operator page at `/operator` (try it at a phone width).
 Reports fill in about a minute after start. The API's reference documentation is at `/scalar` on the
 **api** endpoint.
 
@@ -173,8 +193,8 @@ npm test --prefix web
 | Suite | What it covers |
 |---|---|
 | `tests/MillPulse.Core.Tests` | Floor layout, simulator behaviour and repeatability, waste, power cuts, motor faults and repairs, humidity drifts, efficiency and break-rate maths, OEE time model, stop tracking, which stops need a reason, alert rules (hold times, hysteresis, severity), MTBF and MTTR, change detection and stale machines, shift boundaries. |
-| `tests/MillPulse.Api.Tests` | REST endpoints, validation and problem details, rate limiting, SignalR snapshot and live push, bulk `COPY` and partition maintenance, minute and shift rollups (and rolling up again), shift report and Excel export, stop events and confirming reasons, alerts from raising to resolving, auto-escalation, work orders and the repair they send, reliability figures, all against real PostgreSQL. |
-| `web` (Vitest) | Store logic (snapshots, deltas, stale deltas, selection, alerts), API error messages, formatting in the plant's time zone, tile labels, the alert feed and its actions, the shift report, the maintenance page, the operator page in English and Tamil, and a check that every English text has a Tamil one. |
+| `tests/MillPulse.Api.Tests` | REST endpoints, validation and problem details, rate limiting, SignalR snapshot and live push, bulk `COPY` and partition maintenance, minute and shift rollups (and rolling up again), shift report and Excel export, stop events and confirming reasons, alerts from raising to resolving, auto-escalation, work orders and the repair they send, reliability figures, the replay of a shift (minutes, stops, alerts), all against real PostgreSQL. |
+| `web` (Vitest) | Store logic (snapshots, deltas, stale deltas, selection, alerts), API error messages, formatting in the plant's time zone, tile labels, the alert feed and its actions, the shift report, the maintenance page, the replay engine (states to the second, offline minutes, rolling figures, alerts as they stood) and player, the shift comparison, the operator page in English and Tamil, and a check that every English text has a Tamil one. |
 
 ## Project layout
 
@@ -194,8 +214,8 @@ docs/                        Plan, decision records and screenshots
 ## Roadmap
 
 The live floor was phase 1; OEE, shift reports and operator stop reasons were phase 2; alerts and
-maintenance were phase 3. Next: replaying any past shift, scaling out with a Redis backplane, sign-in
-with roles, and CI with a public demo. See [docs/PLAN.md](docs/PLAN.md).
+maintenance were phase 3; replay and comparison were phase 4. Next: scaling out with a Redis backplane and
+load tests, sign-in with roles, and CI with a public demo. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Note
 

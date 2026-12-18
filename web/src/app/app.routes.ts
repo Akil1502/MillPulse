@@ -12,6 +12,16 @@ export const routes: Routes = [
     loadComponent: () => import('./reports/report-page').then((m) => m.ReportPage),
   },
   {
+    path: 'compare',
+    title: 'Compare shifts · MillPulse',
+    loadComponent: () => import('./compare/compare-page').then((m) => m.ComparePage),
+  },
+  {
+    path: 'replay',
+    title: 'Replay · MillPulse',
+    loadComponent: () => import('./replay/replay-page').then((m) => m.ReplayPage),
+  },
+  {
     path: 'maintenance',
     title: 'Maintenance · MillPulse',
     loadComponent: () => import('./maintenance/maintenance-page').then((m) => m.MaintenancePage),

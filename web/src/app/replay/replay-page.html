@@ -1,0 +1,118 @@
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>Replay</h1>
+      <p class="sub">{{ title() || 'A past shift, minute by minute' }}</p>
+    </div>
+    <form class="pickers" (submit)="$event.preventDefault()">
+      <label>
+        <span>Date</span>
+        <input #dateInput type="date" [value]="data()?.date ?? ''" (change)="go(dateInput.value, data()?.shift ?? 'A')" />
+      </label>
+      <label>
+        <span>Shift</span>
+        <select #shiftInput (change)="go(data()?.date ?? '', shiftInput.value)">
+          @for (name of shiftNames; track name) {
+            <option [value]="name" [selected]="data()?.shift === name">{{ name }}</option>
+          }
+        </select>
+      </label>
+    </form>
+  </header>
+
+  @if (recent.hasValue()) {
+    <nav class="recent" aria-label="Recent shifts">
+      @for (item of recent.value(); track item.start) {
+        <a
+          [routerLink]="[]"
+          [queryParams]="{ date: item.date, shift: item.shift }"
+          [class.selected]="isSelected(item)"
+          [attr.aria-current]="isSelected(item) ? 'page' : null"
+        >
+          {{ item.shift }} · {{ item.date.slice(5) }}
+        </a>
+      }
+    </nav>
+  }
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  } @else if (empty()) {
+    <p class="empty">
+      No data to replay for this shift. Replays use the minute-by-minute figures, which are kept for two weeks.
+    </p>
+  } @else if (store.engine(); as engine) {
+    <section class="player" aria-label="Replay controls">
+      <div class="controls">
+        <button type="button" class="play" (click)="store.toggle()" [attr.aria-pressed]="store.playing()">
+          @if (store.playing()) {
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg> Pause
+          } @else {
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M7 4.5v15l12-7.5z" /></svg> Play
+          }
+        </button>
+        <p class="clock" aria-live="off">{{ clock() }}</p>
+        <div class="skip">
+          <button type="button" (click)="store.skip(-300)" aria-label="Back 5 minutes">−5 min</button>
+          <button type="button" (click)="store.skip(300)" aria-label="Forward 5 minutes">+5 min</button>
+        </div>
+        <div class="speeds" role="group" aria-label="Speed">
+          @for (speed of speeds; track speed) {
+            <button type="button" [attr.aria-pressed]="store.speed() === speed" (click)="setSpeed(speed)">{{ speed }}×</button>
+          }
+        </div>
+        @if (data()?.inProgress) {
+          <p class="note">This shift is still running; the replay ends at the last rolled-up minute.</p>
+        }
+      </div>
+
+      <mp-replay-timeline
+        [breakdowns]="engine.breakdownsPerMinute"
+        [noData]="engine.noData"
+        [marks]="engine.alertMarks()"
+        [position]="store.position()"
+        [duration]="store.duration()"
+        [start]="data()!.start"
+        [timeZone]="timeZone()"
+        (seek)="store.seek($event)"
+      />
+      <p class="legend">
+        <span class="swatch line"></span> Machines broken down, minute by minute
+        <span class="swatch gap"></span> No data
+        <span class="swatch mark"></span> Alert raised
+      </p>
+    </section>
+
+    <mp-kpi-strip
+      [totals]="store.frame()?.totals ?? null"
+      [machineCount]="store.machineCount()"
+      efficiencyNote="average for the minute"
+    />
+
+    <mp-alert-feed [alerts]="store.alerts()" [now]="store.now()" [timeZone]="timeZone()" [readonly]="true" (selectMachine)="store.selectedId.set($event)" />
+
+    <div class="workspace" [class.with-drawer]="store.selected()">
+      <div class="floor" aria-label="Mill floor at the replay's moment, in process order">
+        @for (section of store.sections(); track section.layout.id) {
+          <mp-section-panel
+            [section]="section"
+            [selectedId]="store.selectedId()"
+            [attr.data-kind]="section.layout.kind"
+            (pick)="store.select($event)"
+          />
+        }
+      </div>
+      @if (store.selected(); as selection) {
+        <mp-machine-drawer
+          [selection]="selection"
+          [alerts]="store.selectedAlerts()"
+          [now]="store.now()"
+          [replay]="true"
+          (closed)="store.select(null)"
+        />
+      }
+    </div>
+  } @else {
+    <p class="empty">Loading the replay…</p>
+  }
+</div>

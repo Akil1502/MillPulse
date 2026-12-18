@@ -9,10 +9,16 @@
     @if (alerts().length === 0) {
       <p class="clear">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-        No open alerts. Watching motor temperature, repeated breakdowns, humidity and end breaks.
+        @if (readonly()) {
+          No alerts open at this moment.
+        } @else {
+          No open alerts. Watching motor temperature, repeated breakdowns, humidity and end breaks.
+        }
       </p>
     }
-    <a routerLink="/maintenance" class="link">Maintenance</a>
+    @if (!readonly()) {
+      <a routerLink="/maintenance" class="link">Maintenance</a>
+    }
   </header>
 
   @if (alerts().length > 0) {
@@ -59,6 +65,7 @@
             }
           </div>
 
+          @if (!readonly()) {
           <div class="actions" role="group" [attr.aria-label]="'Actions for ' + subject(alert)">
             @if (!alert.acknowledgedAt) {
               <button type="button" [disabled]="busyId() === alert.id" (click)="acknowledge(alert)">Acknowledge</button>
@@ -72,6 +79,7 @@
               </button>
             }
           </div>
+          }
         </li>
       }
     </ul>

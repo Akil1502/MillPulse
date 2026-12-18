@@ -303,3 +303,47 @@ export interface ReliabilityReport {
   openWorkOrders: number;
   machines: MachineReliability[];
 }
+
+// Replay of a past shift
+
+export interface ReplayMachine {
+  id: number;
+  /** Per minute of the shift: output as thousandths of rated output; null when the machine sent nothing. */
+  efficiency: (number | null)[];
+  /** Per minute: breaks counted. */
+  breaks: number[];
+  /** Per minute: the hottest motor reading. */
+  temperatureC: (number | null)[];
+}
+
+export interface ReplaySection {
+  code: string;
+  /** Per minute: average room humidity. */
+  humidityPct: (number | null)[];
+}
+
+export interface ReplayStop {
+  machineId: number;
+  /** Seconds from the start of the shift. */
+  start: number;
+  /** Null when the stop was still going at the end of the replay. */
+  end: number | null;
+  state: MachineState;
+  code: StopCode;
+}
+
+export interface ReplayData {
+  date: string;
+  shift: string;
+  start: string;
+  end: string;
+  dataUntil: string;
+  /** Minutes that can be replayed. */
+  minutes: number;
+  inProgress: boolean;
+  hasData: boolean;
+  machines: ReplayMachine[];
+  sections: ReplaySection[];
+  stops: ReplayStop[];
+  alerts: Alert[];
+}

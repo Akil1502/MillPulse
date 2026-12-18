@@ -36,10 +36,17 @@ Each phase ends with something that works end to end and can be shown.
 - Simulated motor faults that heat up and trip until repaired, and humidity drifts that raise end breaks.
 - Decision record: [0005](adr/0005-alert-rules-and-work-orders.md).
 
-## Phase 4: Replay
+## Phase 4: Replay (done)
 
-- Replay any past shift from stored telemetry with a timeline scrubber, at 1× to 60×.
-- Compare two shifts side by side.
+- Replay any shift of the last two weeks on the floor map, at 1× to 60×, with a timeline showing machines
+  broken down minute by minute, gaps in the data and alerts. Built from the minute rollups, stop events and
+  alerts rather than raw telemetry, and played entirely in the browser after one request.
+- Alerts as they stood at each moment; replay links from the alert history, the shift report and the compare
+  page.
+- Compare two shifts side by side: headline figures with the change, OEE hour by hour, OEE by section and
+  minutes stopped by reason.
+- Response compression for the API: a shift's replay goes from 1.2 MB to about 60 KB.
+- Decision record: [0006](adr/0006-replay-from-rollups-in-the-browser.md).
 
 ## Phase 5: Scale and resilience
 

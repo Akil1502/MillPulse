@@ -175,6 +175,7 @@
               <th scope="col">Acknowledged after</th>
               <th scope="col">Status</th>
               <th scope="col">Work order</th>
+              <th scope="col"><span class="visually-hidden">Replay</span></th>
             </tr>
           </thead>
           <tbody>
@@ -199,6 +200,9 @@
                   } @else {
                     —
                   }
+                </td>
+                <td>
+                  <a routerLink="/replay" [queryParams]="{ at: alert.raisedAt }" [attr.aria-label]="'Replay the floor when the alert on ' + subject(alert) + ' was raised'">Replay</a>
                 </td>
               </tr>
             }

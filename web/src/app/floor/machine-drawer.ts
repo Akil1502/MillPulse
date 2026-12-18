@@ -23,6 +23,8 @@ export class MachineDrawer {
   readonly selection = input.required<SelectedMachine>();
   /** The machine's open alerts. */
   readonly alerts = input<Alert[]>([]);
+  /** For a replay: no speed (the minute data does not keep it) and nothing to act on. */
+  readonly replay = input(false);
   readonly history = input<SpeedPoint[]>([]);
   readonly now = input(Date.now());
   readonly closed = output<void>();
@@ -101,11 +103,11 @@ export class MachineDrawer {
   });
   protected readonly temperature = computed(() => {
     const live = this.selection().live;
-    return live && live.state !== 'offline' ? formatDecimal(live.temperatureC) : '—';
+    return live && live.state !== 'offline' && Number.isFinite(live.temperatureC) ? formatDecimal(live.temperatureC) : '—';
   });
   protected readonly humidity = computed(() => {
     const live = this.selection().live;
-    return live && live.state !== 'offline' ? formatDecimal(live.humidityPct) : '—';
+    return live && live.state !== 'offline' && Number.isFinite(live.humidityPct) ? formatDecimal(live.humidityPct) : '—';
   });
   protected readonly ratedSpeed = computed(() => formatInteger(this.selection().machine.ratedSpeed));
   protected readonly ratedOutput = computed(() => formatInteger(this.selection().machine.ratedOutputKgPerHour));

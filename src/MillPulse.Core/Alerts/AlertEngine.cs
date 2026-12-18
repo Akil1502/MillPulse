@@ -108,9 +108,11 @@ public sealed class AlertEngine(AlertRuleOptions? options = null)
                 machine.Id,
                 snapshot.TemperatureC,
                 normal + _options.TemperatureRiseC,
-                string.Create(Text, $"Motor at {snapshot.TemperatureC:0.0} °C, {rise:0.0} °C above normal")
-                    + (trend >= 0.5 ? string.Create(Text, $", rising {trend:0.0} °C a minute") : "")
-                    + "."));
+                rise > 0
+                    ? string.Create(Text, $"Motor at {snapshot.TemperatureC:0.0} °C, {rise:0.0} °C above normal")
+                        + (trend >= 0.5 ? string.Create(Text, $", rising {trend:0.0} °C a minute") : "")
+                        + "."
+                    : string.Create(Text, $"Motor back to {snapshot.TemperatureC:0.0} °C, within normal.")));
     }
 
     private AlertCondition? RepeatedStops(MachineInfo machine, DateTimeOffset now)

@@ -1,0 +1,142 @@
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>Compare shifts</h1>
+      <p class="sub">Two shifts side by side. Changes read from the first shift to the second.</p>
+    </div>
+    @if (options().length > 0) {
+      <form class="pickers" (submit)="$event.preventDefault()">
+        <label>
+          <span><i class="key one"></i>First shift</span>
+          <select (change)="choose('a', $any($event.target).value)">
+            @for (option of options(); track option.start) {
+              <option [value]="optionKey(option)" [selected]="optionKey(option) === keyOne()">{{ optionLabel(option) }}</option>
+            }
+          </select>
+        </label>
+        <label>
+          <span><i class="key two"></i>Second shift</span>
+          <select (change)="choose('b', $any($event.target).value)">
+            @for (option of options(); track option.start) {
+              <option [value]="optionKey(option)" [selected]="optionKey(option) === keyTwo()">{{ optionLabel(option) }}</option>
+            }
+          </select>
+        </label>
+      </form>
+    }
+  </header>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (reportOne() && reportTwo()) {
+    @if (partial()) {
+      <p class="note">A shift still running is compared on the part done so far: totals such as yarn will grow.</p>
+    }
+
+    <section class="card" aria-labelledby="figures-heading">
+      <h2 id="figures-heading">Headline figures</h2>
+      <div class="scroll">
+        <table class="figures">
+          <thead>
+            <tr>
+              <th scope="col">Figure</th>
+              <th scope="col"><i class="key one"></i>{{ nameOne() }}</th>
+              <th scope="col"><i class="key two"></i>{{ nameTwo() }}</th>
+              <th scope="col">Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.label) {
+              <tr>
+                <th scope="row">{{ row.label }}</th>
+                <td>{{ value(row, row.one) }}</td>
+                <td>{{ value(row, row.two) }}</td>
+                <td class="change" [attr.data-tone]="change(row).tone">
+                  @if (change(row).tone !== 'same') {
+                    @if (change(row).up) {
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+                    } @else {
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+                    }
+                  }
+                  {{ change(row).text }}
+                  @if (change(row).tone !== 'same') {
+                    <span class="visually-hidden">({{ change(row).tone }})</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="hours-heading">
+      <h2 id="hours-heading">OEE by hour of the shift</h2>
+      <p class="legend"><i class="key one"></i>{{ nameOne() }} <i class="key two"></i>{{ nameTwo() }}</p>
+      <mp-hour-lines [series]="hourSeries()" [labels]="hourLabels()" />
+    </section>
+
+    <div class="two-col">
+      <section class="card" aria-labelledby="sections-heading">
+        <h2 id="sections-heading">OEE by section</h2>
+        <p class="legend"><i class="dot one"></i>{{ nameOne() }} <i class="dot two"></i>{{ nameTwo() }}</p>
+        <ul class="dumbbells">
+          @for (section of sections(); track section.name) {
+            <li [attr.aria-label]="section.name + ': ' + share(section.one) + ' then ' + share(section.two)">
+              <span class="name">{{ section.name }}</span>
+              <span class="track" aria-hidden="true">
+                @if (section.one !== null && section.two !== null) {
+                  <span
+                    class="link"
+                    [style.left.%]="place(Math.min(section.one, section.two))"
+                    [style.width.%]="place(Math.max(section.one, section.two)) - place(Math.min(section.one, section.two))"
+                  ></span>
+                }
+                @if (section.one !== null) {
+                  <span class="dot one" [style.left.%]="place(section.one)"></span>
+                }
+                @if (section.two !== null) {
+                  <span class="dot two" [style.left.%]="place(section.two)"></span>
+                }
+              </span>
+              <span class="values" aria-hidden="true">{{ share(section.one) }} → {{ share(section.two) }}</span>
+            </li>
+          }
+        </ul>
+        <p class="scale" aria-hidden="true">
+          <span>{{ share(scale().low) }}</span><span>{{ share(scale().mid) }}</span><span>100%</span>
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="stops-heading">
+        <h2 id="stops-heading">Minutes stopped, by reason</h2>
+        <p class="legend"><i class="key one"></i>{{ nameOne() }} <i class="key two"></i>{{ nameTwo() }}</p>
+        @if (losses().length === 0) {
+          <p class="muted">No stops in either shift.</p>
+        } @else {
+          <ul class="pairs">
+            @for (loss of losses(); track loss.reason) {
+              <li>
+                <span class="name">{{ loss.label }} <small>{{ loss.planned ? 'planned' : 'breakdown' }}</small></span>
+                <span class="bars">
+                  <span class="bar"><span class="fill one" [style.width.%]="loss.widthOne"></span><span class="n">{{ decimal(loss.one) }}</span></span>
+                  <span class="bar"><span class="fill two" [style.width.%]="loss.widthTwo"></span><span class="n">{{ decimal(loss.two) }}</span></span>
+                </span>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    </div>
+
+    <p class="hint">
+      For any one shift in full, open its <a routerLink="/reports" [queryParams]="{ date: reportTwo()!.date, shift: reportTwo()!.shift }">shift report</a>
+      or <a routerLink="/replay" [queryParams]="{ date: reportTwo()!.date, shift: reportTwo()!.shift }">replay it</a>.
+    </p>
+  } @else if (!error()) {
+    <p class="muted">Loading the shifts…</p>
+  }
+</div>

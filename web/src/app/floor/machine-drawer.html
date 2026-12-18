@@ -25,6 +25,7 @@
   </div>
 
   <dl class="metrics">
+    @if (!replay()) {
     <div class="metric wide">
       <dt>{{ selection().section.speedLabel }}</dt>
       <dd>
@@ -32,8 +33,9 @@
         <span class="aside">{{ speedOfRated() }} of rated</span>
       </dd>
     </div>
+    }
     <div class="metric">
-      <dt>Efficiency, 2-min average</dt>
+      <dt>{{ replay() ? 'Efficiency in the minute' : 'Efficiency, 2-min average' }}</dt>
       <dd><span class="value">{{ efficiency() }}</span></dd>
     </div>
     <div class="metric">
@@ -41,7 +43,7 @@
       <dd><span class="value">{{ breaks() }}</span> <span class="unit">/ h</span></dd>
     </div>
     <div class="metric">
-      <dt>Motor temperature</dt>
+      <dt>{{ replay() ? 'Motor, hottest in the minute' : 'Motor temperature' }}</dt>
       <dd><span class="value">{{ temperature() }}</span> <span class="unit">°C</span></dd>
     </div>
     <div class="metric">
@@ -50,6 +52,7 @@
     </div>
   </dl>
 
+  @if (!replay()) {
   <section class="chart" aria-labelledby="chart-title">
     <h3 id="chart-title">Speed, last 3 minutes</h3>
     <mp-sparkline
@@ -60,6 +63,7 @@
     />
     <p class="axis"><span>3 min ago</span><span>now</span></p>
   </section>
+  }
 
   <p class="rated">
     Rated {{ ratedSpeed() }} {{ selection().section.speedUnit }} · {{ ratedOutput() }} kg/h
@@ -78,6 +82,7 @@
     </section>
   }
 
+  @if (!replay()) {
   <form class="work-order" (submit)="$event.preventDefault(); raiseWorkOrder()">
     <h3 id="work-order-title">Raise a work order</h3>
     <input
@@ -105,5 +110,6 @@
   </button>
   @if (message(); as m) {
     <p class="message" [class.error]="m.error" role="status">{{ m.text }}</p>
+  }
   }
 </aside>

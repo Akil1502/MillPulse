@@ -25,6 +25,8 @@ export class AlertFeed {
   readonly alerts = input.required<Alert[]>();
   readonly now = input.required<number>();
   readonly timeZone = input.required<string>();
+  /** For a replay: the alerts as they stood, without actions. */
+  readonly readonly = input(false);
   readonly selectMachine = output<number>();
   /** An alert the API returned after an action. */
   readonly changed = output<Alert>();
