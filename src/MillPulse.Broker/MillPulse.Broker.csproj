@@ -13,5 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ContainerPort Include="1883" Type="tcp" />
+    <!-- In a container, accept the other containers; a developer machine keeps the loopback default. -->
+    <ContainerEnvironmentVariable Include="Mqtt__BindAddress" Value="0.0.0.0" />
   </ItemGroup>
 </Project>
