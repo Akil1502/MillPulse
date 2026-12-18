@@ -5,7 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 //
 //   postgres   local PostgreSQL 18 from tools/devdb (no Docker needed)
 //   broker     MQTT broker the machines publish to
-//   api        ASP.NET Core: ingestion, live floor state, SignalR hub, REST API
+//   cache      Redis-compatible cache (Garnet) the API instances use to tell each other about changes
+//   api        ASP.NET Core: ingestion, live floor state, SignalR hub, REST API; two instances by default
 //   simulator  ~200 simulated machines publishing telemetry every second
 //   web        Angular app (live floor map)
 //
@@ -34,10 +35,18 @@ var broker = builder.AddDotnetProject("broker", ProjectPath("MillPulse.Broker"))
     .WithEndpoint(name: "mqtt", scheme: "tcp", port: 1883, isProxied: false, env: "Mqtt__Port");
 var mqttPort = broker.GetEndpoint("mqtt").Property(EndpointProperty.Port);
 
+var cache = builder.AddDotnetProject("cache", ProjectPath("MillPulse.Cache"))
+    .WithEndpoint(name: "redis", scheme: "tcp", port: 6380, isProxied: false, env: "Cache__Port");
+var cachePort = cache.GetEndpoint("redis").Property(EndpointProperty.Port);
+
+// Several API instances behind Aspire's load-balancing proxy. Each serves its own browsers; one leads (see ADR 0007).
 var api = builder.AddDotnetProject("api", ProjectPath("MillPulse.Api"))
     .WithReference(database)
     .WithEnvironment("Mqtt__Port", mqttPort)
+    .WithEnvironment("ConnectionStrings__redis", ReferenceExpression.Create($"localhost:{cachePort}"))
+    .WithReplicas(builder.Configuration.GetValue("MillPulse:ApiReplicas", 2))
     .WaitFor(broker)
+    .WaitFor(cache)
     .WithHttpHealthCheck("/health");
 if (devDatabase is not null)
 {

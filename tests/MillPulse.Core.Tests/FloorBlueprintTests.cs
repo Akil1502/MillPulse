@@ -43,4 +43,18 @@ public sealed class FloorBlueprintTests
     [InlineData(StopCode.PowerFailure, MachineState.Stopped)]
     public void Planned_stops_are_idle_and_everything_else_is_a_breakdown(StopCode code, MachineState expected) =>
         Assert.Equal(expected, StopCodes.StateFor(code));
+
+    [Fact]
+    public void A_scaled_floor_multiplies_every_section_and_numbers_large_sections_with_three_digits()
+    {
+        var scaled = FloorBlueprint.Scaled(10);
+
+        Assert.Equal(2_100, scaled.Sum(s => s.MachineCount));
+        Assert.Equal(FloorBlueprint.Sections.Select(s => s.Code), scaled.Select(s => s.Code));
+        var ringA = FloorBlueprint.MachinesOf(scaled.Single(s => s.Code == "RA")).ToList();
+        Assert.Equal("RA-001", ringA[0].Code);
+        Assert.Equal("RA-600", ringA[^1].Code);
+        Assert.Equal("BR-01", FloorBlueprint.MachinesOf(scaled[0]).First().Code);
+        Assert.Same(FloorBlueprint.Sections, FloorBlueprint.Scaled(1));
+    }
 }

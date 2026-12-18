@@ -19,7 +19,8 @@ public sealed partial class TelemetryBatchWriter(
     TimeProvider time,
     ILogger<TelemetryBatchWriter> logger) : BackgroundService
 {
-    private static readonly TimeSpan[] RetryDelays = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)];
+    /// <summary>Waits between attempts at a batch; the last one repeats until the database is back.</summary>
+    private static readonly TimeSpan[] RetryDelays = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(5)];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -62,26 +63,48 @@ public sealed partial class TelemetryBatchWriter(
         }
     }
 
-    internal async Task WriteBatchAsync(IReadOnlyList<TelemetryMessage> batch, CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes a batch, skipping readings already stored: copies it into a session-local staging table, then inserts
+    /// with ON CONFLICT DO NOTHING. Writes are idempotent, so a reading written twice (see ADR 0007) is kept once.
+    /// Returns the readings added.
+    /// </summary>
+    internal async Task<int> WriteBatchAsync(IReadOnlyList<TelemetryMessage> batch, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var importer = await connection.BeginBinaryImportAsync(TelemetryTable.CopyCommand, cancellationToken);
-        foreach (var m in batch)
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var staging = new NpgsqlCommand(TelemetryTable.CreateStagingSql, connection, transaction))
         {
-            await importer.StartRowAsync(cancellationToken);
-            await importer.WriteAsync(m.MachineId, NpgsqlDbType.Integer, cancellationToken);
-            await importer.WriteAsync(m.Timestamp.UtcDateTime, NpgsqlDbType.TimestampTz, cancellationToken);
-            await importer.WriteAsync((short)m.State, NpgsqlDbType.Smallint, cancellationToken);
-            await importer.WriteAsync((short)m.StopCode, NpgsqlDbType.Smallint, cancellationToken);
-            await importer.WriteAsync((float)m.Speed, NpgsqlDbType.Real, cancellationToken);
-            await importer.WriteAsync((float)m.OutputKg, NpgsqlDbType.Real, cancellationToken);
-            await importer.WriteAsync((short)Math.Clamp(m.Breaks, 0, short.MaxValue), NpgsqlDbType.Smallint, cancellationToken);
-            await importer.WriteAsync((float)m.TemperatureC, NpgsqlDbType.Real, cancellationToken);
-            await importer.WriteAsync((float)m.HumidityPct, NpgsqlDbType.Real, cancellationToken);
-            await importer.WriteAsync((float)m.WasteKg, NpgsqlDbType.Real, cancellationToken);
+            await staging.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        await importer.CompleteAsync(cancellationToken);
+        await using (var importer = await connection.BeginBinaryImportAsync(TelemetryTable.CopyToStagingCommand, cancellationToken))
+        {
+            foreach (var m in batch)
+            {
+                await importer.StartRowAsync(cancellationToken);
+                await importer.WriteAsync(m.MachineId, NpgsqlDbType.Integer, cancellationToken);
+                await importer.WriteAsync(m.Timestamp.UtcDateTime, NpgsqlDbType.TimestampTz, cancellationToken);
+                await importer.WriteAsync((short)m.State, NpgsqlDbType.Smallint, cancellationToken);
+                await importer.WriteAsync((short)m.StopCode, NpgsqlDbType.Smallint, cancellationToken);
+                await importer.WriteAsync((float)m.Speed, NpgsqlDbType.Real, cancellationToken);
+                await importer.WriteAsync((float)m.OutputKg, NpgsqlDbType.Real, cancellationToken);
+                await importer.WriteAsync((short)Math.Clamp(m.Breaks, 0, short.MaxValue), NpgsqlDbType.Smallint, cancellationToken);
+                await importer.WriteAsync((float)m.TemperatureC, NpgsqlDbType.Real, cancellationToken);
+                await importer.WriteAsync((float)m.HumidityPct, NpgsqlDbType.Real, cancellationToken);
+                await importer.WriteAsync((float)m.WasteKg, NpgsqlDbType.Real, cancellationToken);
+            }
+
+            await importer.CompleteAsync(cancellationToken);
+        }
+
+        int written;
+        await using (var insert = new NpgsqlCommand(TelemetryTable.InsertFromStagingSql, connection, transaction))
+        {
+            written = await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return written;
     }
 
     private async Task WriteWithRetryAsync(List<TelemetryMessage> batch, CancellationToken cancellationToken)
@@ -99,13 +122,15 @@ public sealed partial class TelemetryBatchWriter(
             var started = Stopwatch.GetTimestamp();
             try
             {
-                await WriteBatchAsync(batch, cancellationToken);
-                pipeline.RecordBatch(batch.Count, Stopwatch.GetElapsedTime(started));
+                var written = await WriteBatchAsync(batch, cancellationToken);
+                pipeline.RecordBatch(batch.Count, written, Stopwatch.GetElapsedTime(started));
                 return;
             }
             catch (Exception ex) when (ex is NpgsqlException or TimeoutException && !cancellationToken.IsCancellationRequested)
             {
-                if (attempt >= RetryDelays.Length)
+                // A database that is down or restarting comes back: keep the batch and try again (the bounded queue
+                // keeps memory in check meanwhile). A batch the database rejects outright is dropped.
+                if (ex is not (TimeoutException or NpgsqlException { IsTransient: true }))
                 {
                     pipeline.RecordDropped(batch.Count);
                     activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
@@ -114,7 +139,7 @@ public sealed partial class TelemetryBatchWriter(
                 }
 
                 LogBatchRetry(batch.Count, attempt + 1, ex.Message);
-                await Task.Delay(RetryDelays[attempt], time, cancellationToken);
+                await Task.Delay(RetryDelays[Math.Min(attempt, RetryDelays.Length - 1)], time, cancellationToken);
             }
         }
     }

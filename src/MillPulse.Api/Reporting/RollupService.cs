@@ -1,10 +1,12 @@
 using Microsoft.Extensions.Options;
+using MillPulse.Api.Scaling;
 
 namespace MillPulse.Api.Reporting;
 
-/// <summary>Runs the rollup job on a timer and purges old minute buckets once an hour.</summary>
+/// <summary>Runs the rollup job on a timer and purges old minute buckets once an hour, on the leader only.</summary>
 public sealed partial class RollupService(
     RollupJob job,
+    Leadership leadership,
     IOptions<RollupOptions> options,
     TimeProvider time,
     ILogger<RollupService> logger) : BackgroundService
@@ -17,6 +19,11 @@ public sealed partial class RollupService(
         using var timer = new PeriodicTimer(options.Value.Interval, time);
         do
         {
+            if (!leadership.IsLeader)
+            {
+                continue;
+            }
+
             try
             {
                 await job.RunOnceAsync(stoppingToken);

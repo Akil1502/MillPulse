@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using MillPulse.Api.Data;
+using MillPulse.Api.Scaling;
 using Npgsql;
 
 namespace MillPulse.Api.Telemetry;
@@ -7,6 +8,7 @@ namespace MillPulse.Api.Telemetry;
 /// <summary>Keeps day partitions created ahead of time and drops ones past the retention period, every hour.</summary>
 public sealed partial class PartitionMaintenanceService(
     NpgsqlDataSource dataSource,
+    Leadership leadership,
     IOptions<IngestionOptions> options,
     TimeProvider time,
     ILogger<PartitionMaintenanceService> logger) : BackgroundService
@@ -16,6 +18,11 @@ public sealed partial class PartitionMaintenanceService(
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1), time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            if (!leadership.IsLeader)
+            {
+                continue;
+            }
+
             try
             {
                 var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);

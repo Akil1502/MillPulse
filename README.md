@@ -7,7 +7,8 @@ turns red on screen within a second. Behind the live view, a background job turn
 per machine, section and shift, and operators confirm why machines stopped from their phones, in Tamil
 or English. Alert rules watch for trouble on the way, such as a motor heating up, humidity drifting or end
 breaks climbing, and turn it into maintenance work orders. Any shift of the last two weeks can be replayed
-on the same floor map, or compared with another.
+on the same floor map, or compared with another. It runs as several API instances and has been load-tested at
+ten times the demo floor, with failure drills.
 
 ![The live floor during a power cut in Ring Spinning A](docs/images/live-floor.png)
 
@@ -27,10 +28,11 @@ on the same floor map, or compared with another.
 | **Replay and comparison** | A whole shift loads in one compressed request (about 60 KB) and plays in the browser at 1× to 60×, with a timeline to scrub. It uses the same components as the live floor. It is built from minute rollups and stop events, not raw telemetry, so two weeks can be replayed instead of three days. Two shifts can be compared side by side. |
 | **Operator app** | A phone page that installs as an app (service worker and manifest) and opens without a connection. It refreshes only while on screen, has large touch targets, and works in English and Tamil, using the words the shop floor uses. |
 | **Realistic simulation** | Each machine has its own wear, hazard-based random stops, ramp-up after a restart and motor temperature that warms and cools. End breaks and waste rise when the room humidity drifts. A faulty motor heats up for minutes before it trips, and stays down until its work order is done. Seeded, so a run can be repeated exactly. |
-| **Cloud-native .NET** | .NET Aspire runs all five processes with one command, with OpenTelemetry traces, metrics and logs, health checks and service discovery. |
+| **Scale-out, load-tested** | Several API instances, each serving its own browsers. One leader, chosen with a PostgreSQL advisory lock, stores the data, and writes are idempotent. At 2,100 machines and 1,000 dashboards on two instances, every update arrived, with p99 at 64 ms. Killing the leader or stopping the database for 30 s lost no reading and stored none twice. [Results and findings](docs/load-testing.md). |
+| **Cloud-native .NET** | .NET Aspire runs the whole system with one command, two API instances behind a load-balancing proxy included, with OpenTelemetry traces, metrics and logs, health checks and service discovery. |
 | **Modern Angular** | Angular 22, standalone components, signals, `httpResource`, zoneless change detection, `OnPush` everywhere. Unchanged machines keep the same object, so only the tiles that changed re-render. 81 kB initial download; each page loads on demand. |
 | **Accessible UI** | Every tile is a button with a spoken label ("RA-07: breakdown, power failure"), states have patterns as well as colours, keyboard support, reduced-motion support. |
-| **Tested** | 246 tests: simulator, OEE, alert rules and live-state logic, API integration tests against a real PostgreSQL and a real SignalR connection, and Angular unit tests with Vitest. |
+| **Tested** | 267 tests: simulator, OEE, alert rules and live-state logic, and API integration tests against a real PostgreSQL and a real SignalR connection, including leader election and failover. Angular unit tests run with Vitest. Load tests and failure drills come on top. |
 
 ## Shift reports and stop reasons
 
@@ -94,7 +96,7 @@ flowchart LR
     api -- "scenarios, repairs<br/>MQTT QoS 1" --> broker
     broker -- "millpulse/commands/simulator" --> sim
 
-    subgraph api["API (ASP.NET Core)"]
+    subgraph api["API instances (ASP.NET Core), one of them the leader"]
         bridge["MQTT bridge"] --> channel[["bounded channel"]]
         channel --> writer["batch writer<br/>binary COPY"]
         bridge --> live["live floor state<br/>(in memory)"]
@@ -112,6 +114,7 @@ flowchart LR
     alerting -- "SignalR: alerts" --> web
     web -- "REST: layout, scenarios, reports,<br/>alerts, work orders" --> api
     phone["Operator app<br/>(installable)"] -- "REST: stops, reasons" --> api
+    api <-- "change notifications" --> cache["Cache<br/>(Garnet, Redis protocol)"]
 ```
 
 - **Simulator** gets the machine list from the API, steps every machine once a second and publishes a
@@ -134,6 +137,10 @@ flowchart LR
   simulator a repair.
 - **Replay** reads a shift's minute rows, stop events and alerts in one request; the browser turns them into
   the same snapshots the live feed sends.
+- **Scale-out:** every API instance subscribes to all telemetry and serves its own browsers. Only the leader
+  runs the batch writer, downtime recorder, rollup job and alert rules; another instance takes over within
+  seconds if it goes. Writes are idempotent, so a takeover neither loses nor doubles readings. The cache only
+  tells instances that alerts changed.
 
 The reasons behind the main choices are written up as decision records in [docs/adr](docs/adr).
 
@@ -148,6 +155,8 @@ dotnet run --project src/MillPulse.AppHost
 ```
 
 The Aspire dashboard opens with links to every process. Open the **web** endpoint for the live floor.
+Two API instances run behind Aspire's proxy; hover over the **Live** badge to see which one the page is using
+(set `MillPulse:ApiReplicas` in the AppHost to change the count).
 The shift report is at `/reports` (with links to compare and replay it), replays at `/replay`,
 maintenance at `/maintenance`, and the operator page at `/operator` (try it at a phone width).
 Reports fill in about a minute after start. The API's reference documentation is at `/scalar` on the
@@ -159,6 +168,7 @@ Reports fill in about a minute after start. The API's reference documentation is
 ```powershell
 node tools/devdb/devdb.mjs start      # PostgreSQL on localhost:5434
 dotnet run --project src/MillPulse.Broker
+dotnet run --project src/MillPulse.Cache       # optional with one API instance; set ConnectionStrings__redis to use it
 dotnet run --project src/MillPulse.Api --launch-profile http
 $env:Simulator__ApiBaseAddress = 'http://localhost:5180'; dotnet run --project src/MillPulse.Simulator
 npm start --prefix web                # http://localhost:4200
@@ -190,10 +200,13 @@ dotnet test
 npm test --prefix web
 ```
 
+The load tests and failure drills are in [docs/load-testing.md](docs/load-testing.md), with the script that
+runs them.
+
 | Suite | What it covers |
 |---|---|
-| `tests/MillPulse.Core.Tests` | Floor layout, simulator behaviour and repeatability, waste, power cuts, motor faults and repairs, humidity drifts, efficiency and break-rate maths, OEE time model, stop tracking, which stops need a reason, alert rules (hold times, hysteresis, severity), MTBF and MTTR, change detection and stale machines, shift boundaries. |
-| `tests/MillPulse.Api.Tests` | REST endpoints, validation and problem details, rate limiting, SignalR snapshot and live push, bulk `COPY` and partition maintenance, minute and shift rollups (and rolling up again), shift report and Excel export, stop events and confirming reasons, alerts from raising to resolving, auto-escalation, work orders and the repair they send, reliability figures, the replay of a shift (minutes, stops, alerts), all against real PostgreSQL. |
+| `tests/MillPulse.Core.Tests` | Floor layout, simulator behaviour and repeatability, waste, power cuts, motor faults and repairs, humidity drifts, efficiency and break-rate maths, OEE time model, stop tracking, which stops need a reason, alert rules (hold times, hysteresis, severity), MTBF and MTTR, change detection and stale machines, reconciling stored stops after a change of leader, the scaled-up floor, shift boundaries. |
+| `tests/MillPulse.Api.Tests` | REST endpoints, validation and problem details, rate limiting, SignalR snapshot and live push, bulk `COPY` and partition maintenance, minute and shift rollups (and rolling up again), shift report and Excel export, stop events and confirming reasons, alerts from raising to resolving, auto-escalation, work orders and the repair they send, reliability figures, the replay of a shift (minutes, stops, alerts), leader election and failover (including a cut-off leader), idempotent writes, change notifications, diagnostics, and broadcasts that do not wait on frozen browsers, all against real PostgreSQL. |
 | `web` (Vitest) | Store logic (snapshots, deltas, stale deltas, selection, alerts), API error messages, formatting in the plant's time zone, tile labels, the alert feed and its actions, the shift report, the maintenance page, the replay engine (states to the second, offline minutes, rolling figures, alerts as they stood) and player, the shift comparison, the operator page in English and Tamil, and a check that every English text has a Tamil one. |
 
 ## Project layout
@@ -204,18 +217,21 @@ src/
   MillPulse.ServiceDefaults  OpenTelemetry, health checks, resilience
   MillPulse.Core             Domain, simulation and live-floor logic (no I/O)
   MillPulse.Broker           MQTT broker
+  MillPulse.Cache            Redis-compatible cache (Garnet) for change notifications
   MillPulse.Simulator        Machine simulator
   MillPulse.Api              Ingestion, storage, REST, SignalR
 web/                         Angular dashboard
 tools/devdb/                 Local PostgreSQL without Docker
+tools/MillPulse.LoadTest/    Load generator: hundreds of dashboards on the SignalR hub
+scripts/                     Developer setup and the load-test runner
 docs/                        Plan, decision records and screenshots
 ```
 
 ## Roadmap
 
 The live floor was phase 1; OEE, shift reports and operator stop reasons were phase 2; alerts and
-maintenance were phase 3; replay and comparison were phase 4. Next: scaling out with a Redis backplane and
-load tests, sign-in with roles, and CI with a public demo. See [docs/PLAN.md](docs/PLAN.md).
+maintenance were phase 3; replay and comparison were phase 4; scale-out, load tests and failure drills were
+phase 5. Next: sign-in with roles, then CI and a public demo. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Note
 

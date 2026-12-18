@@ -33,6 +33,8 @@ export class FloorStore {
   readonly machines = signal<ReadonlyMap<number, MachineSnapshot>>(new Map());
   readonly selectedId = signal<number | null>(null);
   readonly alerts = signal<Alert[]>([]);
+  /** The API instance serving this page, from the last snapshot. */
+  readonly servedBy = signal<string | null>(null);
   readonly connection = this.hub.status;
   /** Ticks every second so durations such as "stopped for 2 min" stay current. */
   readonly now = signal(Date.now());
@@ -104,6 +106,9 @@ export class FloorStore {
     this.totals.set(update.totals);
     if (update.alerts) {
       this.alerts.set(update.alerts);
+    }
+    if (update.servedBy) {
+      this.servedBy.set(update.servedBy);
     }
     this.recordSpeeds(update.machines, this.snapshotAt);
   }

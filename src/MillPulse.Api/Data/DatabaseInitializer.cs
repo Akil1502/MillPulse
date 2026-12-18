@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using MillPulse.Api.Downtime;
 using Microsoft.Extensions.Options;
+using MillPulse.Api.Plant;
 using MillPulse.Api.Telemetry;
 using MillPulse.Core.Alerts;
 using MillPulse.Core.Floor;
@@ -13,7 +13,8 @@ namespace MillPulse.Api.Data;
 /// <summary>
 /// Runs once at startup, before any background service: applies migrations, seeds the demo floor into an empty
 /// database, makes sure today's telemetry partitions exist, loads the machines into the live floor state and
-/// restores the current shift's production from stored telemetry.
+/// restores the current shift's production from stored telemetry. Instances starting together take turns, under an
+/// advisory lock, so only the first migrates and seeds.
 /// </summary>
 public static partial class DatabaseInitializer
 {
@@ -27,13 +28,28 @@ public static partial class DatabaseInitializer
         var db = scope.ServiceProvider.GetRequiredService<MillDbContext>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
 
-        await MigrateWithRetryAsync(db, logger, cancellationToken);
-        await SeedFloorAsync(db, logger, cancellationToken);
+        // The lock lives in the "postgres" database, which exists before ours does, so the first instance can
+        // create and migrate the database while the others wait.
+        // The data source hides the password, so build the connection from the configured string instead.
+        var configured = services.GetRequiredService<IConfiguration>().GetConnectionString("millpulse");
+        var maintenance = new NpgsqlConnectionStringBuilder(configured) { Database = "postgres", Pooling = false };
+        await using (var initLock = await OpenWithRetryAsync(maintenance.ConnectionString, logger, cancellationToken))
+        {
+            await using (var take = new NpgsqlCommand("SELECT pg_advisory_lock(hashtext('millpulse:init'))", initLock))
+            {
+                await take.ExecuteNonQueryAsync(cancellationToken);
+            }
 
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
-        var retentionDays = services.GetRequiredService<IOptions<IngestionOptions>>().Value.RetentionDays;
-        await TelemetryTable.MaintainPartitionsAsync(dataSource, today, retentionDays, cancellationToken);
-        await DowntimeRecorder.CloseInterruptedAsync(dataSource, cancellationToken);
+            await MigrateWithRetryAsync(db, logger, cancellationToken);
+            var scale = services.GetRequiredService<IOptions<PlantOptions>>().Value.Scale;
+            await SeedFloorAsync(db, scale, logger, cancellationToken);
+            var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+            var retentionDays = services.GetRequiredService<IOptions<IngestionOptions>>().Value.RetentionDays;
+            await TelemetryTable.MaintainPartitionsAsync(dataSource, today, retentionDays, cancellationToken);
+            // Closing the connection releases the lock.
+        }
+
+        // Stops left open by a previous run are reconciled by whichever instance becomes the leader.
 
         var machines = await db.Machines
             .AsNoTracking()
@@ -47,6 +63,26 @@ public static partial class DatabaseInitializer
         var shiftYarnKg = await YarnSpunSinceAsync(dataSource, shift, cancellationToken);
         floor.SeedShiftOutput(shift, shiftYarnKg);
         LogReady(logger, machines.Count, shift.Name, shiftYarnKg);
+    }
+
+    private static async Task<NpgsqlConnection> OpenWithRetryAsync(string connectionString, ILogger logger, CancellationToken cancellationToken)
+    {
+        // The database server may still be starting (a fresh container or the local dev server).
+        for (var attempt = 1; ; attempt++)
+        {
+            var connection = new NpgsqlConnection(connectionString);
+            try
+            {
+                await connection.OpenAsync(cancellationToken);
+                return connection;
+            }
+            catch (NpgsqlException ex) when (attempt < 30 && ex.IsTransient)
+            {
+                await connection.DisposeAsync();
+                LogWaitingForDatabase(logger, attempt, ex.Message);
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            }
+        }
     }
 
     private static async Task MigrateWithRetryAsync(MillDbContext db, ILogger logger, CancellationToken cancellationToken)
@@ -67,7 +103,7 @@ public static partial class DatabaseInitializer
         }
     }
 
-    private static async Task SeedFloorAsync(MillDbContext db, ILogger logger, CancellationToken cancellationToken)
+    private static async Task SeedFloorAsync(MillDbContext db, int scale, ILogger logger, CancellationToken cancellationToken)
     {
         if (await db.Sections.AnyAsync(cancellationToken))
         {
@@ -75,7 +111,7 @@ public static partial class DatabaseInitializer
         }
 
         var order = 0;
-        foreach (var blueprint in FloorBlueprint.Sections)
+        foreach (var blueprint in FloorBlueprint.Scaled(Math.Max(1, scale)))
         {
             var profile = MachineProfile.For(blueprint.Kind);
             var section = new Section

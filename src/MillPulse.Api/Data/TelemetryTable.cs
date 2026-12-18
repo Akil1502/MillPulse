@@ -42,6 +42,38 @@ public static partial class TelemetryTable
 
     public const string DropWasteSql = "ALTER TABLE telemetry DROP COLUMN IF EXISTS waste_kg;";
 
+    /// <summary>
+    /// Makes storing a reading idempotent: one row per machine per second, so a reading written twice (by a leader
+    /// that was cut off and the one that took over, or by a new leader re-writing the last seconds) is kept once.
+    /// Removes any duplicates first.
+    /// </summary>
+    public const string UniqueReadingsSql = """
+        DELETE FROM telemetry t USING (
+            SELECT machine_id, ts, min(ctid) AS keep FROM telemetry GROUP BY machine_id, ts HAVING count(*) > 1
+        ) d
+        WHERE t.machine_id = d.machine_id AND t.ts = d.ts AND t.ctid <> d.keep;
+
+        DROP INDEX IF EXISTS ix_telemetry_machine_ts;
+        CREATE UNIQUE INDEX ux_telemetry_machine_ts ON telemetry (machine_id, ts);
+        """;
+
+    public const string NonUniqueReadingsSql = """
+        DROP INDEX IF EXISTS ux_telemetry_machine_ts;
+        CREATE INDEX ix_telemetry_machine_ts ON telemetry (machine_id, ts);
+        """;
+
+    private const string Columns = "machine_id, ts, state, stop_code, speed, output_kg, breaks, temperature_c, humidity_pct, waste_kg";
+
+    /// <summary>A session-local table each batch is copied into first; emptied when the transaction commits.</summary>
+    public const string CreateStagingSql =
+        "CREATE TEMP TABLE IF NOT EXISTS telemetry_staging (LIKE telemetry INCLUDING DEFAULTS) ON COMMIT DELETE ROWS";
+
+    public const string CopyToStagingCommand = $"COPY telemetry_staging ({Columns}) FROM STDIN (FORMAT BINARY)";
+
+    /// <summary>Moves a staged batch into telemetry, skipping readings already stored. Returns the rows added.</summary>
+    public const string InsertFromStagingSql =
+        $"INSERT INTO telemetry ({Columns}) SELECT {Columns} FROM telemetry_staging ON CONFLICT (machine_id, ts) DO NOTHING";
+
     public static string PartitionName(DateOnly day) =>
         string.Create(CultureInfo.InvariantCulture, $"telemetry_p{day:yyyyMMdd}");
 

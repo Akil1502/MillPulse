@@ -46,6 +46,10 @@ public sealed class StopTracker
 
             track.LastReadingAt = reading.Timestamp;
             var stopped = reading.State is MachineState.Idle or MachineState.Stopped;
+            if (!stopped && track.RunningSince is null)
+            {
+                track.RunningSince = reading.Timestamp;
+            }
 
             if (track.OpenCode is { } open)
             {
@@ -58,10 +62,11 @@ public sealed class StopTracker
                 var ended = new StopTransition(StopTransitionKind.Ended, reading.MachineId, reading.Timestamp);
                 if (!stopped)
                 {
+                    track.RunningSince = reading.Timestamp;
                     return [ended];
                 }
 
-                track.OpenCode = reading.StopCode;
+                Open(track, reading);
                 return [ended, Started(reading)];
             }
 
@@ -70,9 +75,29 @@ public sealed class StopTracker
                 return [];
             }
 
-            track.OpenCode = reading.StopCode;
+            Open(track, reading);
             return [Started(reading)];
         }
+    }
+
+    /// <summary>What the tracker believes about every machine it has heard from, for reconciling stored stops.</summary>
+    public IReadOnlyList<TrackedMachine> Snapshot()
+    {
+        lock (_gate)
+        {
+            return _machines
+                .Select(m => new TrackedMachine(
+                    m.Key, m.Value.LastReadingAt, m.Value.OpenCode, m.Value.OpenState, m.Value.OpenSince, m.Value.RunningSince))
+                .ToList();
+        }
+    }
+
+    private static void Open(MachineTrack track, TelemetryMessage reading)
+    {
+        track.OpenCode = reading.StopCode;
+        track.OpenState = reading.State;
+        track.OpenSince = reading.Timestamp;
+        track.RunningSince = null;
     }
 
     /// <summary>Closes the stops of machines that have not reported for <paramref name="staleAfter"/>.</summary>
@@ -86,6 +111,7 @@ public sealed class StopTracker
                 if (track.OpenCode is not null && now - track.LastReadingAt > staleAfter)
                 {
                     track.OpenCode = null;
+                    track.OpenSince = null;
                     (closed ??= []).Add(new StopTransition(StopTransitionKind.Ended, machineId, track.LastReadingAt));
                 }
             }
@@ -101,5 +127,8 @@ public sealed class StopTracker
     {
         public DateTimeOffset LastReadingAt;
         public StopCode? OpenCode;
+        public MachineState OpenState;
+        public DateTimeOffset? OpenSince;
+        public DateTimeOffset? RunningSince;
     }
 }

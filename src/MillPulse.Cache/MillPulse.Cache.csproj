@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <!--
+    A Redis-compatible cache so several API instances can tell each other about changes, without Docker.
+    It runs Garnet, Microsoft's Redis-compatible server written in .NET. In production any Redis works.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Garnet" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MillPulse.ServiceDefaults\MillPulse.ServiceDefaults.csproj" />
+  </ItemGroup>
+</Project>

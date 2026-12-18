@@ -12,6 +12,7 @@ using MillPulse.Api.Maintenance;
 using MillPulse.Api.Plant;
 using MillPulse.Api.Replay;
 using MillPulse.Api.Reporting;
+using MillPulse.Api.Scaling;
 using MillPulse.Api.Scenarios;
 using MillPulse.Api.Telemetry;
 using MillPulse.Core.Alerts;
@@ -37,8 +38,27 @@ builder.Services.Configure<RealtimeOptions>(builder.Configuration.GetSection(Rea
 builder.Services.Configure<RollupOptions>(builder.Configuration.GetSection(RollupOptions.Section));
 builder.Services.Configure<DowntimeOptions>(builder.Configuration.GetSection(DowntimeOptions.Section));
 builder.Services.Configure<AlertOptions>(builder.Configuration.GetSection(AlertOptions.Section));
+builder.Services.Configure<LeadershipOptions>(builder.Configuration.GetSection(LeadershipOptions.Section));
 
 builder.Services.AddSingleton(TimeProvider.System);
+
+// Scaling out: every instance serves its own browsers from its own live view; one leader, chosen with a PostgreSQL
+// advisory lock, stores data and runs the jobs; Redis (if configured) tells instances about changes.
+builder.Services.AddSingleton<InstanceInfo>();
+builder.Services.AddSingleton<ConnectionCounter>();
+builder.Services.AddSingleton<Leadership>();
+builder.Services.AddHostedService<LeaderElection>();
+if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("redis")))
+{
+    builder.AddRedisClient("redis", configureOptions: options => options.AbortOnConnectFail = false);
+    builder.Services.AddSingleton<IChangeNotifier, RedisChangeNotifier>();
+}
+else
+{
+    builder.Services.AddSingleton<IChangeNotifier, NoChangeNotifier>();
+}
+
+builder.Services.AddHostedService<ChangeListener>();
 builder.Services.AddSingleton(sp => new ShiftCalendar(
     TimeZoneInfo.FindSystemTimeZoneById(sp.GetRequiredService<IOptions<PlantOptions>>().Value.TimeZone)));
 builder.Services.AddSingleton<LiveFloorState>(sp => new LiveFloorState(
@@ -46,6 +66,7 @@ builder.Services.AddSingleton<LiveFloorState>(sp => new LiveFloorState(
 
 // Ingestion: MQTT -> live state + bounded queue -> batched COPY into PostgreSQL.
 builder.Services.AddSingleton<TelemetryPipeline>();
+builder.Services.AddSingleton<ILeaderBuffer>(sp => sp.GetRequiredService<TelemetryPipeline>());
 builder.Services.AddHostedService<TelemetryBatchWriter>();
 builder.Services.AddHostedService<PartitionMaintenanceService>();
 
@@ -88,6 +109,7 @@ else
 var enumsAsCamelCaseStrings = new JsonStringEnumConverter(JsonNamingPolicy.CamelCase);
 builder.Services.AddSignalR()
     .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(enumsAsCamelCaseStrings));
+builder.Services.AddSingleton<BroadcastStats>();
 builder.Services.AddHostedService<FloorBroadcaster>();
 
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(enumsAsCamelCaseStrings));
@@ -119,6 +141,7 @@ var app = builder.Build();
 
 await app.InitializeDatabaseAsync();
 
+app.UseInstanceHeader();
 app.UseResponseCompression();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -139,6 +162,7 @@ app.MapAlertEndpoints();
 app.MapWorkOrderEndpoints();
 app.MapReliabilityEndpoints();
 app.MapReplayEndpoints();
+app.MapDiagnosticsEndpoints();
 app.MapHub<FloorHub>(FloorHub.Path);
 
 app.Run();

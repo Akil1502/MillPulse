@@ -10,7 +10,12 @@
           <strong>Shift {{ s.name }}</strong> {{ s.range }} · {{ s.left }} left
         </p>
       }
-      <p class="chip status" [attr.data-status]="store.connection()" role="status">
+      <p
+        class="chip status"
+        [attr.data-status]="store.connection()"
+        [attr.title]="store.servedBy() ? 'Connected to API instance ' + store.servedBy() : null"
+        role="status"
+      >
         <span class="dot" aria-hidden="true"></span>{{ statusLabel() }}
       </p>
       <p class="clock" aria-label="Plant time">{{ clock() }}</p>

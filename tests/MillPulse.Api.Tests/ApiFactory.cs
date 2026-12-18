@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using MillPulse.Api.Scaling;
 using MillPulse.Api.Telemetry;
 using MillPulse.Core.Telemetry;
 
@@ -23,6 +24,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
     public FakeCommandSender Simulator { get; } = new();
 
+    public FakeChangeNotifier Changes { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -31,10 +34,15 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         // Tests run the rollup job themselves, on their own time ranges.
         builder.UseSetting("Rollup:Enabled", "false");
         builder.UseSetting("Alerts:Enabled", "false");
+        // One test host is always the leader; the election itself is tested on its own.
+        builder.UseSetting("Leadership:Enabled", "false");
+        builder.UseSetting("Instance:Name", "test-api");
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<ISimulatorCommandSender>();
             services.AddSingleton<ISimulatorCommandSender>(Simulator);
+            services.RemoveAll<IChangeNotifier>();
+            services.AddSingleton<IChangeNotifier>(Changes);
         });
     }
 }
@@ -53,6 +61,17 @@ public sealed class FakeCommandSender : ISimulatorCommandSender
         }
 
         return Task.FromResult(Connected);
+    }
+}
+
+public sealed class FakeChangeNotifier : IChangeNotifier
+{
+    public ConcurrentQueue<string> Published { get; } = new();
+
+    public Task PublishAsync(string topic, CancellationToken cancellationToken)
+    {
+        Published.Enqueue(topic);
+        return Task.CompletedTask;
     }
 }
 

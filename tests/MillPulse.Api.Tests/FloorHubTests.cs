@@ -45,6 +45,7 @@ public sealed class FloorHubTests(ApiFactory factory) : IAsyncDisposable
         var connection = await ConnectAsync();
 
         var snapshot = await connection.InvokeAsync<FloorSnapshotDto>("GetSnapshot", TestContext.Current.CancellationToken);
+        Assert.Equal("test-api", snapshot.ServedBy);
 
         Assert.Equal(210, snapshot.Machines.Count);
     }
@@ -69,5 +70,26 @@ public sealed class FloorHubTests(ApiFactory factory) : IAsyncDisposable
 
         var pushed = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Equal(StopCode.Electrical, pushed.StopCode);
+    }
+
+    [Fact]
+    public async Task A_broadcast_waits_for_slow_browsers_only_as_long_as_its_patience()
+    {
+        var neverRead = new TaskCompletionSource();
+        var started = System.Diagnostics.Stopwatch.StartNew();
+
+        await neverRead.Task.WithPatience(TimeSpan.FromMilliseconds(200), TimeProvider.System);
+
+        Assert.InRange(started.ElapsedMilliseconds, 150, 2_000);
+        neverRead.SetException(new IOException("The slow connection was closed."));
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task A_broadcast_that_completes_in_time_reports_its_own_failure()
+    {
+        var failed = Task.FromException(new InvalidOperationException("Serialisation failed."));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failed.WithPatience(TimeSpan.FromSeconds(1), TimeProvider.System));
     }
 }

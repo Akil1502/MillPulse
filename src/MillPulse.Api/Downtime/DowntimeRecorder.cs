@@ -1,6 +1,8 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.Options;
+using MillPulse.Api.Scaling;
 using MillPulse.Core.Downtime;
+using MillPulse.Core.Floor;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -15,6 +17,12 @@ public sealed class DowntimeOptions
 
     /// <summary>Breakdowns shorter than this are counted but operators are not asked for a reason.</summary>
     public TimeSpan ReasonRequiredAfter { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// How long a new leader watches the floor before reconciling the stored open stops with what it has seen,
+    /// so that it has heard from every machine at least once.
+    /// </summary>
+    public TimeSpan ReconcileAfter { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>
@@ -25,6 +33,7 @@ public sealed class DowntimeOptions
 public sealed partial class DowntimeRecorder(
     NpgsqlDataSource dataSource,
     StopTracker tracker,
+    Leadership leadership,
     IOptions<DowntimeOptions> options,
     TimeProvider time,
     ILogger<DowntimeRecorder> logger) : BackgroundService
@@ -34,21 +43,113 @@ public sealed partial class DowntimeRecorder(
     private readonly Channel<StopTransition> _queue = Channel.CreateUnbounded<StopTransition>(
         new UnboundedChannelOptions { SingleReader = true });
 
+    private readonly SemaphoreSlim _becameLeader = new(0);
+
     public void Post(StopTransition transition) => _queue.Writer.TryWrite(transition);
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(WriteLoopAsync(stoppingToken), StaleLoopAsync(stoppingToken));
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        leadership.Changed += isLeader =>
+        {
+            if (isLeader)
+            {
+                _becameLeader.Release();
+            }
+        };
+        if (leadership.IsLeader)
+        {
+            _becameLeader.Release();
+        }
+
+        return Task.WhenAll(WriteLoopAsync(stoppingToken), StaleLoopAsync(stoppingToken), ReconcileLoopAsync(stoppingToken));
+    }
 
     private async Task StaleLoopAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5), time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            foreach (var transition in tracker.CloseStale(time.GetUtcNow(), options.Value.StaleAfter))
+            // Every instance keeps its tracker current; only the leader writes what it finds.
+            var stale = tracker.CloseStale(time.GetUtcNow(), options.Value.StaleAfter);
+            if (leadership.IsLeader)
             {
-                Post(transition);
+                foreach (var transition in stale)
+                {
+                    Post(transition);
+                }
             }
         }
+    }
+
+    private async Task ReconcileLoopAsync(CancellationToken stoppingToken)
+    {
+        while (true)
+        {
+            await _becameLeader.WaitAsync(stoppingToken);
+            await Task.Delay(options.Value.ReconcileAfter, time, stoppingToken);
+            if (!leadership.IsLeader)
+            {
+                continue;
+            }
+
+            try
+            {
+                var plan = await ReconcileAsync(stoppingToken);
+                if (!plan.IsEmpty)
+                {
+                    LogReconciled(logger, plan.Close.Count + plan.CloseAtLastReading.Count, plan.Start.Count);
+                }
+            }
+            catch (NpgsqlException ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                LogReconcileFailed(logger, ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Brings the stored open stops in line with this instance's stop tracker: run when this instance becomes the
+    /// leader, after a restart or when taking over from another instance (see <see cref="StopReconciler"/>).
+    /// </summary>
+    internal async Task<ReconcilePlan> ReconcileAsync(CancellationToken cancellationToken)
+    {
+        var stored = new List<OpenStopEvent>();
+        await using (var select = dataSource.CreateCommand(
+            "SELECT id, machine_id, started_at, reported_code FROM downtime_events WHERE ended_at IS NULL"))
+        await using (var reader = await select.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                stored.Add(new OpenStopEvent(
+                    reader.GetInt64(0), reader.GetInt32(1), reader.GetFieldValue<DateTimeOffset>(2), (StopCode)reader.GetInt16(3)));
+            }
+        }
+
+        var plan = StopReconciler.Plan(stored, tracker.Snapshot());
+        if (plan.Close.Count > 0 || plan.CloseAtLastReading.Count > 0)
+        {
+            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var batch = new NpgsqlBatch(connection);
+            foreach (var (id, at) in plan.Close)
+            {
+                var close = new NpgsqlBatchCommand("UPDATE downtime_events SET ended_at = $2 WHERE id = $1 AND ended_at IS NULL");
+                close.Parameters.Add(new NpgsqlParameter<long> { TypedValue = id });
+                close.Parameters.Add(new NpgsqlParameter<DateTimeOffset> { TypedValue = at.ToUniversalTime() });
+                batch.BatchCommands.Add(close);
+            }
+
+            if (plan.CloseAtLastReading.Count > 0)
+            {
+                var closeAtLast = new NpgsqlBatchCommand(CloseAtLastReadingSql);
+                closeAtLast.Parameters.Add(new NpgsqlParameter<long[]> { TypedValue = [.. plan.CloseAtLastReading] });
+                batch.BatchCommands.Add(closeAtLast);
+            }
+
+            await batch.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await WriteAsync(plan.Start, cancellationToken);
+        return plan;
     }
 
     private async Task WriteLoopAsync(CancellationToken stoppingToken)
@@ -123,21 +224,20 @@ public sealed partial class DowntimeRecorder(
         await batch.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    /// <summary>
-    /// After a restart, stops that were open when the API went down are closed at the machine's last stored
-    /// reading. If the machine is still stopped, its next reading opens a new stop.
-    /// </summary>
-    public static async Task<int> CloseInterruptedAsync(NpgsqlDataSource dataSource, CancellationToken cancellationToken)
-    {
-        await using var command = dataSource.CreateCommand("""
-            UPDATE downtime_events e
-            SET ended_at = GREATEST(e.started_at, COALESCE(
-                (SELECT max(t.ts) FROM telemetry t WHERE t.machine_id = e.machine_id AND t.ts >= e.started_at),
-                e.started_at))
-            WHERE e.ended_at IS NULL
-            """);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
-    }
+    /// <summary>Ends a stop at the machine's last stored reading: for machines this instance has not heard from.</summary>
+    private const string CloseAtLastReadingSql = """
+        UPDATE downtime_events e
+        SET ended_at = GREATEST(e.started_at, COALESCE(
+            (SELECT max(t.ts) FROM telemetry t WHERE t.machine_id = e.machine_id AND t.ts >= e.started_at),
+            e.started_at))
+        WHERE e.ended_at IS NULL AND e.id = ANY($1)
+        """;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reconciled stored stops with the live floor: {Closed} closed, {Started} opened")]
+    private static partial void LogReconciled(ILogger logger, int closed, int started);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not reconcile stored stops ({Reason}); trying again on the next change of leader")]
+    private static partial void LogReconcileFailed(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Could not write {Count} downtime transitions; they were dropped")]
     private static partial void LogDropped(ILogger logger, int count, Exception exception);
