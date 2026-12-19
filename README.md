@@ -310,3 +310,7 @@ demo were phase 7. See [docs/PLAN.md](docs/PLAN.md).
 
 MillPulse is a portfolio project. The plant, machines and all data are simulated; the machine ratings
 are plausible for a mill spinning 40s count cotton yarn but do not describe any real mill.
+
+## Licence
+
+[MIT](LICENSE).
